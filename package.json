@@ -1,0 +1,42 @@
+{
+  "name": "qdrant-typescript",
+  "version": "0.1.0",
+  "description": "An embedded vector database and Qdrant-compatible REST server for Node.js with dense, sparse and hybrid search.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22.18" },
+  "keywords": ["qdrant", "vector-search", "database", "hybrid-search", "typescript", "embedded"],
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./server": { "types": "./dist/server.d.ts", "import": "./dist/server.js" },
+    "./errors": {
+      "types": "./dist/error-catalog.d.ts",
+      "import": "./dist/error-catalog.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": { "qdrant-ts": "dist/cli.js", "qdrant-typescript": "dist/cli.js" },
+  "files": ["dist", "examples", "README.md", "FEATURES.md", "docs", "LICENSE", "NOTICE"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:upstream": "npm run build && node scripts/upstream.mjs",
+    "test:package": "npm run build && node scripts/package.mjs",
+    "test:reference": "npm run build && node scripts/reference.mjs",
+    "benchmark": "npm run build && node scripts/benchmark.mjs",
+    "format:check": "prettier --check src test examples scripts",
+    "start": "node dist/cli.js",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@qdrant/js-client-rest": ">=1.16",
+    "@types/node": ">=22",
+    "prettier": ">=3",
+    "typescript": ">=5.9"
+  },
+  "prettier": { "singleQuote": true, "printWidth": 110, "semi": false }
+}

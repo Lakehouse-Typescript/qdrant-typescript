@@ -1,0 +1,6 @@
+qdrant-typescript
+
+The English stopword set in src/english.ts is adapted from the English
+stopword data in Qdrant v1.21.0, by the Qdrant contributors, under the
+Apache License 2.0. The data is represented as a TypeScript Set.
+https://github.com/qdrant/qdrant/blob/v1.21.0/lib/segment/src/index/field_index/full_text_index/stop_words/english.rs

@@ -1,0 +1,57 @@
+# Feature guide
+
+The package targets single-node applications with a working set that fits in memory. The embedded API and HTTP service use the same engine. Persistent mode stores data through Node.js SQLite transactions.
+
+## Collections and writes
+
+| Task | Embedded methods |
+| --- | --- |
+| Manage collections | `createCollection`, `getCollections`, `getCollection`, `collectionExists`, `getOptimizations`, `updateCollection`, `deleteCollection` |
+| Switch an alias atomically | `updateCollectionAliases`, `getAliases`, `getCollectionAliases` |
+| Manage vector names | `createVectorName`, `deleteVectorName` |
+| Write or remove points | `upsert`, `delete`, `batchUpdate` |
+| Change selected vectors | `updateVectors`, `deleteVectors` |
+| Edit payload fields | `setPayload`, `overwritePayload`, `deletePayload`, `clearPayload` |
+| Index payload fields | `createPayloadIndex`, `deletePayloadIndex` |
+| Build a dense vector index | `buildVectorIndex` |
+
+A point accepts an unsigned 64-bit integer or a UUID. Use `bigint` for IDs above `Number.MAX_SAFE_INTEGER`. HTTP sends integer IDs as JSON numbers. Choose a client that preserves large integers for that range.
+
+Upsert accepts point lists and column batches. Choose `upsert`, `insert_only`, or `update_only` with `update_mode`. Use `update_filter` for conditional writes. A point upsert replaces the record. A vector update preserves the other vectors and the payload. A batch stages operations in order and commits them together.
+
+## Read paths
+
+| Method | Result |
+| --- | --- |
+| `getPoint`, `retrieve` | One record or a list in requested ID order |
+| `scroll` | Records plus an inclusive `next_page_offset` for ID ordering |
+| `count`, `facet` | Matching point count or per-value counts |
+| `query`, `queryBatch` | Scored points for one query or a batch |
+| `queryGroups` | Groups with ranked hits and optional cross-collection lookup |
+| `searchMatrixPairs`, `searchMatrixOffsets` | Sampled nearest-neighbor relationships |
+| `search`, `recommend` | Convenience methods returning scored point arrays |
+
+Use `with_payload` for whole payloads, field lists, or include and exclude projections. Use `with_vector` for all vectors or a list of vector names. Scroll returns payloads by default. Ranked queries return scores and IDs by default.
+
+## Search
+
+- Dense vectors support float32, float16 and uint8 storage precision. Cosine normalizes float vectors. The byte cosine scorer keeps the original bytes.
+- Sparse vectors use sorted dimensions and inverted postings. The `idf` modifier supports global statistics and a filtered corpus through `params.idf.corpus`.
+- The `code` text tokenizer splits identifiers into words and adds joined identifiers for ranking. The built-in `qdrant/bm25` model converts English text to sparse vectors. A text payload index with `scoring: true` also supports `query: { text: 'words' }` with the payload field in `using`.
+- Multivectors use `multivector_config: { comparator: 'max_sim' }`. Each query row contributes its best match.
+- Nearest-neighbor queries accept vectors or point IDs, optional cross-collection `lookup_from`, score thresholds, offsets, and maximum marginal relevance.
+- Recommendations support average-vector, best-score, and sum-of-scores strategies. Discovery, context pairs, and naive relevance feedback are available through `query`.
+- Nested `prefetch` stages support reranking, weighted RRF and DBSF, score provenance, and formula scoring over payload values, conditions, arithmetic, dates, geographic distances and decay functions.
+- Exact scans use a bounded heap. Dense queries with `params.hnsw_ef` can use HNSW. See [indexing and measurement](docs/verification.md).
+
+## Payloads
+
+Filters support `must`, `must_not`, `should`, `min_should`, nested object arrays, point IDs, vector presence, slices, missing and null values, numeric and datetime ranges, value counts, text, prefix, substring, radius, bounding box and polygon conditions.
+
+For arrays of objects, use `offers[].price` to match any price. Use a nested condition on `offers` to keep several conditions on the same offer. Use an integer, float or datetime range index for `order_by`. Use a keyword, integer, UUID or boolean index for facets.
+
+## REST compatibility
+
+The service implements collection and alias management, named vectors, payload indexes, point operations, universal query endpoints, matrix and facet endpoints, health probes, basic metrics, and local snapshots. It also handles legacy search, recommendation, and discovery routes.
+
+The root endpoint reports the reference API version and revision used for client compatibility. The HTTP `Server` header and the CLI version identify this package. The service runs with a single local shard. Use the [operations guide](docs/operations.md) for storage, snapshot format, strict-mode limits, and the deployment boundary.
