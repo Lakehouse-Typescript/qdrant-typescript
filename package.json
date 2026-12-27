@@ -2,6 +2,14 @@
   "name": "qdrant-typescript",
   "version": "0.1.0",
   "description": "An embedded vector database and Qdrant-compatible REST server for Node.js with dense, sparse and hybrid search.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/qdrant-typescript.git"
+  },
+  "homepage": "https://github.com/Lakehouse-Typescript/qdrant-typescript",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/qdrant-typescript/issues"
+  },
   "type": "module",
   "license": "Apache-2.0",
   "engines": { "node": ">=22.18" },
