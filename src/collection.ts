@@ -157,12 +157,39 @@ class FieldIndex {
 }
 
 export type Lookup = (name: string) => Collection
+
+// Search the old graph while a replacement is built. Changes after the
+// snapshot belong to both indexes, including updates to points yet to be added.
+class DenseIndex {
+  readonly graph: Hnsw
+  readonly pending = new Set<PointId>()
+  stale = 0
+  refresh?: { rows: Iterator<StoredPoint>; next: DenseIndex }
+
+  constructor(graph: Hnsw) {
+    this.graph = graph
+  }
+  get count() {
+    return this.graph.count - this.stale
+  }
+  change(id: PointId, had: boolean, has: boolean) {
+    if (had && !this.pending.has(id)) this.stale++
+    if (has) this.pending.add(id)
+    else this.pending.delete(id)
+    this.refresh?.next.change(id, had, has)
+  }
+  add(point: StoredPoint, key: string) {
+    const vector = own(point.vectors, key)
+    if (Array.isArray(vector) && !multi(vector)) this.graph.add(point.id, vector)
+  }
+}
+
 export class Collection {
   readonly def: Definition
   readonly limits: Limits
   readonly points = new Map<PointId, StoredPoint>()
   #sortedIds?: PointId[]
-  #graphs = new Map<string, Hnsw>()
+  #graphs = new Map<string, DenseIndex>()
   readonly indexes = new Map<string, FieldIndex>()
   readonly sparse = new Map<string, Postings<number>>()
   readonly sparseCounts = new Map<string, number>()
@@ -195,8 +222,13 @@ export class Collection {
   replace(id: PointId, next?: StoredPoint) {
     const old = this.points.get(id)
     if (Boolean(old) !== Boolean(next)) this.#sortedIds = undefined
-    for (const key of this.#graphs.keys()) {
-      if ((old && own(old.vectors, key)) !== (next && own(next.vectors, key))) this.#graphs.delete(key)
+    for (const [key, index] of this.#graphs) {
+      const before = old && own(old.vectors, key)
+      const after = next && own(next.vectors, key)
+      if (before !== after) {
+        index.change(id, before !== undefined, after !== undefined)
+        if (!index.count && !index.pending.size) this.#graphs.delete(key)
+      }
     }
     if (old) this.index(old, false)
     if (next) {
@@ -213,21 +245,50 @@ export class Collection {
       Number(settings.m ?? 16),
       Number(settings.ef_construct ?? 100),
     )
-    for (const point of this.points.values()) {
-      const vector = own(point.vectors, key)
-      if (Array.isArray(vector) && !multi(vector)) graph.add(point.id, vector)
+    const index = new DenseIndex(graph)
+    for (const point of this.points.values()) index.add(point, key)
+    this.#graphs.set(key, index)
+    return index
+  }
+  private refresh(key: string, index: DenseIndex) {
+    const { graph } = index
+    if (!index.refresh) {
+      if (Math.max(index.pending.size, index.stale) < Math.max(64, graph.count / 10)) return index
+      index.refresh = {
+        rows: [...this.points.values()].values(),
+        next: new DenseIndex(new Hnsw(graph.distance, graph.m, graph.ef)),
+      }
     }
-    this.#graphs.set(key, graph)
-    return graph
+    // Bound synchronous work per search. No timers survive a closed database.
+    const { rows, next } = index.refresh
+    const until = performance.now() + 2
+    for (let i = 0; i < 32; i++) {
+      const row = rows.next()
+      if (row.done) {
+        this.#graphs.set(key, next)
+        return next
+      }
+      next.add(row.value, key)
+      if (performance.now() >= until) break
+    }
+    return index
   }
   approximate(key: string, vector: number[], ef: number, minimum: number) {
     const params = denseParams(this.config, key)
     if (!params || (params.hnsw_config?.m ?? this.config.hnsw_config?.m) === 0) return
     const width = Math.max(ef, minimum)
     if (this.points.size <= width * 2) return
-    const graph = this.#graphs.get(key) ?? this.buildGraph(key)
-    if (graph.count <= width * 2) return
-    const ids = graph.search(vector, width)
+    const index = this.refresh(key, this.#graphs.get(key) ?? this.buildGraph(key))
+    if (index.count <= width * 2) return
+    const ids = index.graph.search(vector, width)
+    // Ranking reads current vectors. A point may have lost just this field.
+    if (index.stale) {
+      for (const id of ids) {
+        const point = this.points.get(id)
+        if (!point || !Object.hasOwn(point.vectors, key)) ids.delete(id)
+      }
+    }
+    for (const id of index.pending) ids.add(id)
     return ids.size >= minimum ? ids : undefined
   }
   sparseQuery(key: string, vector: SparseVector, filter?: Filter) {

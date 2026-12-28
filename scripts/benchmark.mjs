@@ -64,7 +64,8 @@ if (process.env.HNSW === '1') {
   const start = performance.now()
   db.buildVectorIndex('bench')
   console.log('Graph build ' + ((performance.now() - start) / 1000).toFixed(2) + ' s')
-  for (const hnsw_ef of (process.env.HNSW_EF ?? '96,256,384').split(',').map(Number)) {
+  const widths = (process.env.HNSW_EF ?? '96,256,384').split(',').map(Number)
+  for (const hnsw_ef of widths) {
     const params = { hnsw_ef }
     console.log('hnsw_ef = ' + hnsw_ef)
     measure('HNSW top 10', (query) => db.query('bench', { query, params }))
@@ -77,6 +78,34 @@ if (process.env.HNSW === '1') {
       matched += approx.filter((p) => exact.has(p.id)).length
     }
     console.log('Recall@10 ' + ((100 * matched) / total).toFixed(1) + '%')
+  }
+  if (process.env.MIXED === '1') {
+    const params = { hnsw_ef: widths[0] }
+    console.log('Mixed writes, hnsw_ef = ' + params.hnsw_ef)
+    const times = []
+    let matches = 0,
+      size = 0
+    for (const [i, query] of queries.entries()) {
+      db.updateVectors('bench', { points: [{ id: i % count, vector: { '': vector() } }] })
+      const start = performance.now()
+      const hits = db.query('bench', { query, params }).points
+      const ms = performance.now() - start
+      if (i < 20) continue
+      times.push(ms)
+      const expected = new Set(db.query('bench', { query, params: { exact: true } }).points.map((p) => p.id))
+      matches += hits.filter((hit) => expected.has(hit.id)).length
+      size += expected.size
+    }
+    times.sort((a, b) => a - b)
+    console.log(
+      'First query after update p50 ' +
+        times[49].toFixed(3) +
+        ' ms, p95 ' +
+        times[94].toFixed(3) +
+        ' ms, recall@10 ' +
+        ((100 * matches) / size).toFixed(1) +
+        '%',
+    )
   }
 }
 db.close()

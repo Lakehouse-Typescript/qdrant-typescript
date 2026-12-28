@@ -10,7 +10,7 @@ for (const [distance, datatype = 'float32'] of [
   ['Cosine', 'uint8'],
   ['Cosine', 'float16'],
 ]) {
-  test(distance + ' ' + datatype + ' HNSW recall, exact override and index invalidation', (t) => {
+  test(distance + ' ' + datatype + ' HNSW recall, exact override and buffered writes', (t) => {
     const db = openDatabase()
     t.after(() => db.close())
     let seed = 1984
@@ -49,10 +49,58 @@ for (const [distance, datatype = 'float32'] of [
       5,
     )
     db.delete('images', { points: [5] })
-    assert.equal(db.getCollection('images').indexed_vectors_count, 0)
+    assert.equal(db.getCollection('images').indexed_vectors_count, 649)
     db.query('images', { query: vector(), params })
     assert.equal(db.getCollection('images').indexed_vectors_count, 649)
     db.updateVectors('images', { points: [{ id: 3, vector: vector() }] })
-    assert.equal(db.getCollection('images').indexed_vectors_count, 0)
+    assert.equal(db.getCollection('images').indexed_vectors_count, 648)
   })
 }
+
+test('search sees replacements, inserts and field deletion throughout a graph refresh', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  const field = { size: 2, distance: 'Euclid' }
+  db.createCollection('docs', { vectors: { a: field, b: field } })
+  const point = (id) => ({ id, vector: { a: [id, 1], b: [id, 2] } })
+  db.upsert('docs', { points: Array.from({ length: 400 }, (_, id) => point(id)) })
+  db.buildVectorIndex('docs', 'a')
+  db.buildVectorIndex('docs', 'b')
+  const count = () => db.getCollection('docs').indexed_vectors_count
+  const search = (x, using = 'a') =>
+    db.query('docs', { using, query: [x, 1], limit: 4, params: { hnsw_ef: 48 } }).points
+  const move = (id, x) => db.updateVectors('docs', { points: [{ id, vector: { a: [x, 1] } }] })
+  move(0, 500)
+  move(0, 600)
+  assert.equal(count(), 799)
+  assert.equal(search(600)[0].id, 0)
+  assert.equal(search(0)[0].id, 1)
+  db.deleteVectors('docs', { points: [1], vector: ['a'] })
+  assert.equal(search(1)[0].id, 2)
+  assert.equal(search(1, 'b')[0].id, 1)
+  db.upsert('docs', { points: [point(700)] })
+  assert.equal(search(700)[0].id, 700)
+  db.delete('docs', { points: [700] })
+  assert.equal(search(700)[0].id, 0)
+  assert.equal(count(), 798)
+
+  for (let id = 2; id < 75; id++) move(id, 1000 + id)
+  assert.equal(search(1015)[0].id, 15)
+  assert.equal(count(), 725)
+  // Change an early row, a late row and a new row after the rebuild starts.
+  move(0, -1000)
+  move(390, 2000)
+  db.delete('docs', { points: [397] })
+  db.upsert('docs', { points: [point(3000)] })
+  for (let i = 0; i < 410; i++) {
+    assert.equal(search(-1000)[0].id, 0)
+    assert.equal(search(2000)[0].id, 390)
+    assert.equal(search(3000)[0].id, 3000)
+    assert.ok(search(397).every((hit) => hit.id !== 397))
+    if (count() > 725) break
+  }
+  assert.equal(count(), 795) // a has 396 current graph entries and b has 399.
+  assert.equal(db.buildVectorIndex('docs', 'a'), 399)
+  assert.equal(count(), 798)
+  assert.equal(search(-1000)[0].id, 0)
+})

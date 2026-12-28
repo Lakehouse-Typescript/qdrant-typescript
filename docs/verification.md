@@ -54,6 +54,8 @@ const result = db.query('library', {
 })
 ```
 
-Use `buildVectorIndex(collectionName)` for the default unnamed vector. The first eligible approximate query builds the graph if needed. Writes that change a vector invalidate that field's graph. Payload-only updates preserve it. A collection configuration or schema change rebuilds the in-memory collection. Warm the index after bulk loads or restart to move that cost out of request latency.
+Use `buildVectorIndex(collectionName)` for the default unnamed vector. The first eligible approximate query builds the graph if needed. Search scores new and changed vectors alongside graph candidates, using the latest values. Deleted vectors leave the results immediately. Payload-only updates preserve the graph. The reported `indexed_vectors_count` counts current vectors represented in the graph. A collection configuration or schema change rebuilds the in-memory collection. Warm the index after bulk loads or restart to move that cost out of request latency.
+
+Once changes affect at least 10% of a graph (minimum 64 vectors), eligible searches build a replacement in small batches. The previous graph and pending changes serve queries until the replacement is ready. Allow memory for both graphs during this refresh. Call `buildVectorIndex` to complete a fresh build immediately. Set `MIXED=1` with `HNSW=1` to measure latency and recall after individual writes at the first beam width.
 
 One local Node.js 24 run measured a 4.95 second graph build. Across 100 measured queries, median exact latency was 4.78 ms. At `hnsw_ef=96` the median was 0.79 ms with 75.8% recall@10. At `hnsw_ef=384` it was 2.57 ms with 98.4% recall@10. These figures describe the seeded random workload on one machine. Measure representative vectors and filters when choosing a beam width.
