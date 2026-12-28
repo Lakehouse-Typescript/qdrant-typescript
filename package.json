@@ -6,7 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/qdrant-typescript.git"
   },
-  "homepage": "https://github.com/Lakehouse-Typescript/qdrant-typescript",
+  "homepage": "https://github.com/Lakehouse-Typescript/qdrant-typescript#readme",
   "bugs": {
     "url": "https://github.com/Lakehouse-Typescript/qdrant-typescript/issues"
   },

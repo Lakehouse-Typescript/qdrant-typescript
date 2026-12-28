@@ -2,7 +2,7 @@
 
 Search dense and sparse vectors in Node.js. Combine BM25 and cosine similarity for hybrid search, filter by payload, or serve a collection to Qdrant clients over HTTP. This independent implementation supports exact search and HNSW indexing.
 
-Node.js 22.18+ · [Features](FEATURES.md) · [Search and REST examples](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 22.18+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/qdrant-typescript/blob/main/FEATURES.md) · [Search and REST examples](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
