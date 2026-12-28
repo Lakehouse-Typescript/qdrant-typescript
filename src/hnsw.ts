@@ -116,20 +116,28 @@ export class Hnsw {
     }
     return node
   }
-  #layer(query: number[], entry: Vertex, level: number, ef: number) {
+  #layer(query: number[], entry: Vertex, level: number, ef: number, accepts?: (id: PointId) => boolean) {
     const epoch = ++this.#epoch
     const queue = new Frontier()
-    const best = [{ node: entry, cost: this.#cost(entry.vector, query) }]
+    const start = { node: entry, cost: this.#cost(entry.vector, query) }
+    const best = !accepts || accepts(entry.id) ? [start] : []
     entry.visited = epoch
-    queue.push(best[0])
+    queue.push(start)
+    let expanded = 0
     while (queue.items.length) {
       const next = queue.pop()
       if (best.length === ef && next.cost > best[ef - 1].cost) break
+      // A selective filter can leave the beam open indefinitely. Hand the
+      // request back to exact scoring after a bounded number of expansions.
+      if (accepts && ++expanded > 4 * ef) return []
       for (const { node } of next.node.layers[level]) {
         if (node.visited === epoch) continue
         node.visited = epoch
         const item = { node, cost: this.#cost(node.vector, query) }
-        if (include(best, item, ef)) queue.push(item)
+        // Ineligible vertices still connect matching neighborhoods.
+        if (accepts && !accepts(node.id)) {
+          if (best.length < ef || item.cost < best[ef - 1].cost) queue.push(item)
+        } else if (include(best, item, ef)) queue.push(item)
       }
     }
     return best
@@ -161,9 +169,9 @@ export class Hnsw {
     }
     if (level >= entry.layers.length) this.#entry = node
   }
-  search(vector: number[], ef: number) {
+  search(vector: number[], ef: number, accepts?: (id: PointId) => boolean) {
     if (!this.#entry) return new Set<PointId>()
     const entry = this.#descend(vector, this.#entry, 0)
-    return new Set(this.#layer(vector, entry, 0, ef).map((x) => x.node.id))
+    return new Set(this.#layer(vector, entry, 0, ef, accepts).map((x) => x.node.id))
   }
 }

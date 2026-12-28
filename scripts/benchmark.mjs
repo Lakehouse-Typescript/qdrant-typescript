@@ -78,6 +78,20 @@ if (process.env.HNSW === '1') {
       matched += approx.filter((p) => exact.has(p.id)).length
     }
     console.log('Recall@10 ' + ((100 * matched) / total).toFixed(1) + '%')
+    const filter = { must_not: { key: 'tenant', match: { any: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] } } }
+    const filtered = { hnsw_ef, filtered_hnsw: true }
+    measure('Filtered exact', (query) => db.query('bench', { query, filter }))
+    measure('Filtered HNSW', (query) => db.query('bench', { query, filter, params: filtered }))
+    let hits = 0,
+      possible = 0
+    for (const query of queries.slice(20)) {
+      const exact = new Set(db.query('bench', { query, filter }).points.map((p) => p.id))
+      const approx = db.query('bench', { query, filter, params: filtered }).points
+      possible += exact.size
+      hits += approx.filter((p) => exact.has(p.id)).length
+      assert.ok(approx.every((p) => Number(p.id) % 100 >= 10))
+    }
+    if (possible) console.log('Filtered recall@10 ' + ((100 * hits) / possible).toFixed(1) + '%')
   }
   if (process.env.MIXED === '1') {
     const params = { hnsw_ef: widths[0] }

@@ -273,14 +273,31 @@ export class Collection {
     }
     return index
   }
-  approximate(key: string, vector: number[], ef: number, minimum: number) {
+  approximate(
+    key: string,
+    vector: number[],
+    ef: number,
+    minimum: number,
+    filter: Filter | undefined,
+    match: Predicate,
+  ) {
     const params = denseParams(this.config, key)
     if (!params || (params.hnsw_config?.m ?? this.config.hnsw_config?.m) === 0) return
     const width = Math.max(ef, minimum)
     if (this.points.size <= width * 2) return
+    const subset = filter && this.candidateIds(filter)
+    if (subset && (subset.size <= width * 2 || subset.size * 4 < this.points.size)) return
     const index = this.refresh(key, this.#graphs.get(key) ?? this.buildGraph(key))
     if (index.count <= width * 2) return
-    const ids = index.graph.search(vector, width)
+    const accepts = filter
+      ? (id: PointId) => {
+          if (index.pending.has(id) || (subset && !subset.has(id))) return false
+          const point = this.points.get(id)
+          return !!point && Object.hasOwn(point.vectors, key) && match(point)
+        }
+      : undefined
+    const ids = index.graph.search(vector, width, accepts)
+    if (filter && ids.size < width) return
     // Ranking reads current vectors. A point may have lost just this field.
     if (index.stale) {
       for (const id of ids) {

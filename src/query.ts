@@ -63,6 +63,8 @@ function run(
   if (req.lookup_from) lookup(req.lookup_from.collection)
   if (req.params?.hnsw_ef != null)
     validate(Number.isInteger(req.params.hnsw_ef) && req.params.hnsw_ef > 0, 'hnsw_ef must be positive')
+  if (req.params?.filtered_hnsw !== undefined)
+    validate(typeof req.params.filtered_hnsw === 'boolean', 'filtered_hnsw must be boolean')
   c.limits.query(c, req, requestedLimit ?? limit, depth > 0)
   if (threshold != null) {
     check(finite(threshold), 'Expected a finite score threshold')
@@ -160,8 +162,13 @@ function run(
       : size
     const ef = req.params?.hnsw_ef
     const approximate =
-      ef != null && plan.dense && !req.params?.exact && !filter && !parent && !candidates
-        ? c.approximate(plan.key, plan.dense, ef, top + plan.ignored)
+      ef != null &&
+      plan.dense &&
+      !req.params?.exact &&
+      (!filter || req.params?.filtered_hnsw) &&
+      !parent &&
+      !candidates
+        ? c.approximate(plan.key, plan.dense, ef, top + plan.ignored, filter, match)
         : undefined
     rows = best(plan.run(points(candidates ?? plan.ids ?? approximate)), top, plan.asc, threshold)
     if (plan.mmr) rows = diversify(rows, size, plan.key, plan.distance, plan.mmr.diversity)

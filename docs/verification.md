@@ -42,7 +42,7 @@ Use `npm run benchmark` for the default 10,000-point workload with 128-dimension
 HNSW=1 HNSW_EF=96,256,384 npm run benchmark
 ```
 
-Exact search is the default. For a dense single-vector field, use `params: { hnsw_ef: 256 }` to request graph traversal. Increase the beam width for higher recall. Set `params: { exact: true }` to force a scan. Filters, prefetch reranking, small collections, and multivector scoring use exact evaluation. Sparse queries use dimension postings.
+Exact search is the default. For a dense single-vector field, use `params: { hnsw_ef: 256 }` to request graph traversal. Increase the beam width for higher recall. Set `params: { exact: true }` to force a scan. For dense queries with a payload filter, add `params: { hnsw_ef: 256, filtered_hnsw: true }` to let HNSW traverse the full graph and retain matching neighbors. This package option works through the embedded API and its REST server. Small indexed subsets and searches that exhaust the traversal budget use exact evaluation. Both paths check current payloads and rescore the latest vectors. Prefetch reranking, small collections and multivector scoring use exact evaluation. Sparse queries use dimension postings.
 
 ```ts
 db.buildVectorIndex('library', 'meaning')

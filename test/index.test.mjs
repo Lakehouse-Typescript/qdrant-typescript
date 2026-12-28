@@ -104,3 +104,73 @@ test('search sees replacements, inserts and field deletion throughout a graph re
   assert.equal(count(), 798)
   assert.equal(search(-1000)[0].id, 0)
 })
+
+test('filtered graph search crosses nonmatching vertices and sees current payloads and vectors', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  db.createCollection('docs', { vectors: { size: 2, distance: 'Euclid' } })
+  db.createPayloadIndex('docs', { field_name: 'public', field_schema: 'bool' })
+  const point = (id) => ({ id, vector: [id, 0], payload: { public: id % 3 !== 0, group: id % 7 } })
+  db.upsert('docs', { points: Array.from({ length: 900 }, (_, id) => point(id)) })
+  const filter = {
+    must: { key: 'public', match: { value: true } },
+    must_not: { key: 'group', match: { value: 5 } },
+  }
+  const params = { hnsw_ef: 48, filtered_hnsw: true }
+  const search = (x, options = params, queryFilter = filter) =>
+    db.query('docs', {
+      query: [x, 0],
+      filter: queryFilter,
+      params: options,
+      limit: 10,
+      offset: 1,
+      with_payload: true,
+    }).points
+  const count = () => db.getCollection('docs').indexed_vectors_count
+  const exact = { ...params, exact: true }
+  assert.deepEqual(search(333.1, { hnsw_ef: 48 }), search(333.1, exact))
+  assert.equal(count(), 0)
+  assert.throws(() => search(1, { ...params, filtered_hnsw: 1 }), /filtered_hnsw/)
+  const small = { must: { has_id: [8, 20, 202, 800] } }
+  assert.deepEqual(search(202, params, small), search(202, exact, small))
+  assert.equal(count(), 0)
+  for (const x of [7.1, 333.1, 742.3, 892.6]) assert.deepEqual(search(x), search(x, exact))
+  assert.equal(count(), 900)
+  db.setPayload('docs', { points: [332, 334, 335], payload: { public: false } })
+  db.updateVectors('docs', { points: [{ id: 1, vector: [333.7, 0] }] })
+  db.delete('docs', { points: [337] })
+  db.upsert('docs', { points: [{ ...point(902), vector: [333.5, 0] }] })
+  const hits = search(333.1)
+  assert.deepEqual(hits, search(333.1, exact))
+  assert.ok(hits.some((p) => p.id === 1))
+  assert.ok(hits.every((p) => p.payload.public && p.payload.group !== 5 && p.id !== 337))
+  // Sparse matches on an unindexed field cause an exact retry.
+  const selective = { must: { key: 'group', match: { value: 6 } } }
+  assert.deepEqual(search(30.4, params, selective), search(30.4, exact, selective))
+})
+
+test('filtered HNSW has high recall on a seeded, broad filter', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  let seed = 123
+  const vector = () =>
+    Array.from({ length: 16 }, () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32 - 0.5)
+  db.createCollection('docs', { vectors: { size: 16, distance: 'Cosine' } })
+  db.upsert('docs', {
+    points: Array.from({ length: 1000 }, (_, id) => ({ id, vector: vector(), payload: { tenant: id % 5 } })),
+  })
+  let overlap = 0
+  for (let i = 0; i < 20; i++) {
+    const request = {
+      query: vector(),
+      limit: 10,
+      filter: { must_not: { key: 'tenant', match: { value: i % 5 } } },
+    }
+    const expected = db.query('docs', request).points
+    const found = db.query('docs', { ...request, params: { filtered_hnsw: true, hnsw_ef: 64 } }).points
+    assert.equal(found.length, 10)
+    assert.ok(found.every((p) => p.id % 5 !== i % 5))
+    overlap += found.filter((p) => expected.some((e) => e.id === p.id && e.score === p.score)).length
+  }
+  assert.ok(overlap >= 190, 'Filtered recall@10 was ' + overlap + '/200')
+})

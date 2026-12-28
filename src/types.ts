@@ -269,6 +269,8 @@ export interface QueryRequest extends Projection {
     idf?: 'global' | { corpus: Filter }
     exact?: boolean
     hnsw_ef?: number
+    /** Let dense HNSW traversal use the payload filter when selecting its neighbors. */
+    filtered_hnsw?: boolean
     indexed_only?: boolean
     quantization?: Payload
   }
