@@ -1,8 +1,10 @@
+import { vectorReader } from './vector-columns.js'
 import type { Collection } from './collection.js'
 import { check, missing, object, payload, pointId, strings, validate, type StoredPoint } from './core.js'
 import { mutateAt, path } from './paths.js'
-import { metric, prepareVectors } from './vectors.js'
-import type { Operation, Point, PointId, Selector, UpdateResult, Upsert } from './types.js'
+import { matrixRows } from './matrix.js'
+import { metric, prepareMatrixRow, prepareVectors } from './vectors.js'
+import type { MatrixUpsert, Operation, Point, PointId, Selector, UpdateResult, Upsert } from './types.js'
 
 function rows(input: Upsert): Point[] {
   const { points, batch } = input
@@ -18,18 +20,8 @@ function rows(input: Upsert): Point[] {
     'Payloads and IDs must have the same length',
   )
   check(Array.isArray(vectors) || object(vectors), 'Expected batch vectors')
-  const columns = Array.isArray(vectors) ? [vectors] : Object.values(vectors)
-  check(
-    columns.every((col) => Array.isArray(col) && col.length === ids.length),
-    'Vectors and IDs must have the same length',
-  )
-  return ids.map((id, i) => ({
-    id,
-    vector: Array.isArray(vectors)
-      ? vectors[i]
-      : Object.fromEntries(Object.entries(vectors).map(([k, col]) => [k, col[i]])),
-    payload: payloads?.[i],
-  }))
+  const read = vectorReader(vectors, ids.length)
+  return ids.map((id, i) => ({ id, vector: read(i), payload: payloads?.[i] }))
 }
 
 export type Changes = Map<PointId, StoredPoint | undefined>
@@ -71,18 +63,23 @@ class WriteBatch {
       for (const p of [...this.all()]) if (matches(p)) yield p
     }
   }
-  upsert(input: Upsert) {
+  upserter(input: Pick<Upsert, 'update_mode' | 'update_filter'>) {
     const mode = input.update_mode ?? 'upsert'
     check(['upsert', 'insert_only', 'update_only'].includes(mode), 'Unknown update mode')
     const matches = this.collection.filter(input.update_filter, true)
+    return (id: PointId, vectors: StoredPoint['vectors'], data: StoredPoint['payload']) => {
+      const old = this.get(id)
+      if (old ? mode === 'insert_only' || !matches(old) : mode === 'update_only') return
+      this.changes.set(id, { id, vectors, payload: data, version: this.version })
+    }
+  }
+  upsert(input: Upsert) {
+    const put = this.upserter(input)
     for (const [index, row] of rows(input).entries()) {
       check(Boolean(object(row)), 'Expected a point')
       const id = pointId(row.id)
       const vectors = prepareVectors(this.collection.config, row.vector, index)
-      const data = payload(row.payload ?? {})
-      const old = this.get(id)
-      if (old ? mode === 'insert_only' || !matches(old) : mode === 'update_only') continue
-      this.changes.set(id, { id, vectors, payload: data, version: this.version })
+      put(id, vectors, payload(row.payload ?? {}))
     }
   }
   apply(op: Operation): UpdateResult {
@@ -145,6 +142,27 @@ class WriteBatch {
     return { operation_id: version, status: 'completed' }
   }
 }
+export function stageMatrix(collection: Collection, input: MatrixUpsert) {
+  const { ids, vectors, payloads, using = '' } = input
+  check(Array.isArray(ids) && ids.length, 'Expected a non-empty list of IDs')
+  check(
+    payloads == null || (Array.isArray(payloads) && payloads.length === ids.length),
+    'Payloads and IDs must have the same length',
+  )
+  const matrix = matrixRows(collection.config, using, vectors)
+  check(matrix.count === ids.length, 'Vectors and IDs must have the same length')
+  const batch = new WriteBatch(collection)
+  const version = ++batch.version
+  const put = batch.upserter(input)
+  for (let i = 0; i < matrix.count; i++) {
+    const id = pointId(ids[i])
+    const row = prepareMatrixRow(matrix.row(i), matrix.params)
+    put(id, { [using]: row }, payload(payloads?.[i] ?? {}))
+  }
+  collection.limits.matrixWrite(collection, matrix.count, batch.changes)
+  return { changes: batch.changes, version }
+}
+
 export function stage(collection: Collection, operations: Operation[]) {
   check(Array.isArray(operations) && operations.length, 'Expected a non-empty list of operations')
   const batch = new WriteBatch(collection)

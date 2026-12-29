@@ -135,7 +135,16 @@ function denseRow(row: number[], params: VectorParams, mode: VectorMode): number
     Array.isArray(row) && row.length === params.size,
     'Vector dimension error: expected dim: ' + params.size + ', got ' + row.length,
   )
-  let values = row.map(f32)
+  return prepareDenseValues(row.map(f32), params, mode)
+}
+
+export function prepareMatrixRow(row: number[], params: VectorParams): Vector {
+  for (let i = 0; i < row.length; i++) row[i] = f32(row[i])
+  const values = prepareDenseValues(row, params, 'write')
+  return params.multivector_config ? [values] : values
+}
+
+function prepareDenseValues(values: number[], params: VectorParams, mode: VectorMode): number[] {
   if (params.datatype === 'uint8') values = values.map((x) => Math.min(255, Math.max(0, Math.trunc(x))))
   if (params.distance === 'Cosine' && params.datatype !== 'uint8') {
     let norm = 0
@@ -146,7 +155,8 @@ function denseRow(row: number[], params: VectorParams, mode: VectorMode): number
       check(norm === 0 || Math.abs(norm - 1) <= tolerance, 'Expected a normalized cosine vector in snapshot')
     } else if (norm > 0 && Math.abs(norm - 1) > 1.1920929e-7) {
       const scale = 1 / Math.sqrt(norm)
-      values = values.map((x) => Math.fround(x * scale))
+      // Normalization owns this float32 copy, including when the source is a shared view.
+      for (let i = 0; i < values.length; i++) values[i] = Math.fround(values[i] * scale)
     }
   }
   if (mode !== 'query' && params.datatype === 'float16') {
@@ -165,6 +175,15 @@ function denseRow(row: number[], params: VectorParams, mode: VectorMode): number
 export function prepare(config: CollectionConfig, key: string, v: InputVector, mode: VectorMode): Vector {
   const params = denseParams(config, key)
   if (params) {
+    if (v instanceof Float32Array) {
+      check(
+        v.length === params.size,
+        'Vector dimension error: expected dim: ' + params.size + ', got ' + v.length,
+      )
+      const row = new Array<number>(v.length)
+      for (let i = 0; i < row.length; i++) row[i] = v[i]
+      v = row
+    }
     check(Array.isArray(v), 'Expected a dense vector for ' + key)
     if (params.multivector_config) {
       check(v.length > 0, 'Expected at least one subvector')
@@ -193,6 +212,7 @@ export function prepare(config: CollectionConfig, key: string, v: InputVector, m
   return { indices: order.map((i) => indices[i]), values: order.map((i) => values[i]) }
 }
 export function prepareVectors(config: CollectionConfig, input: PointVectors, index = 0) {
+  if (input instanceof Float32Array) return { '': prepare(config, '', input, 'write') }
   check(object(input) || Array.isArray(input), 'Expected point vectors')
   const map = Array.isArray(input) || document(input) ? { '': input } : input
   const field = 'points[' + index + '].vector' + (map === input ? '.?' : '')

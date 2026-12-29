@@ -1,12 +1,12 @@
-# Qdrant TypeScript — Embedded vector database and REST server
+# Qdrant TypeScript
 
-Search dense and sparse vectors in Node.js. Combine BM25 and cosine similarity for hybrid search, filter by payload, or serve a collection to Qdrant clients over HTTP. This independent implementation supports exact search and HNSW indexing.
+Search a vector collection inside your Node.js app or make it available to Qdrant clients over HTTP. Combine keyword and vector rankings with metadata filters. This independent implementation supports exact search and HNSW indexing.
 
 Node.js 22.18+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/qdrant-typescript/blob/main/FEATURES.md) · [Search and REST examples](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
-From the checkout, run the [embedded](examples/embedded.ts) and [hybrid](examples/hybrid.mjs) examples.
+From the repository root, compare [embedded search](examples/embedded.ts) with [hybrid search](examples/hybrid.mjs).
 
 ```sh
 npm ci
@@ -15,11 +15,12 @@ node examples/embedded.ts
 node examples/hybrid.mjs
 ```
 
-The first example returns `Museum` with a cosine score of `0.9938837`. The second combines BM25 and dense vector rankings to put the Alps trail guide first.
+- A search for places in Berlin returns `Museum` with a cosine score of `0.9938837`.
+- A search for travel books combines BM25 and dense vector rankings. `Trail guide to the Alps` comes first.
 
 ## Search in your process
 
-Save this as `places.mjs` in the built checkout and run `node places.mjs`. The query returns the closest point in Berlin.
+Save this as `places.mjs` in the repository root and run `node places.mjs`. The filter keeps only Berlin locations. The query asks for the nearest match and prints its name, `Museum`.
 
 ```js
 import { openDatabase } from 'qdrant-typescript'
@@ -46,8 +47,8 @@ try {
 }
 ```
 
-Use `openDatabase({ path: "./data" })` to keep collections on disk. Run `npm pack` to build an archive for another project.
+To keep your collections on disk, use `openDatabase({ path: "./data" })`. To use this build in another project, create an archive with `npm pack`.
 
 [Connect a Qdrant client](docs/usage.md#connect-a-qdrant-client) · [Operations](docs/operations.md) · [Verification](docs/verification.md)
 
-See the [Qdrant 1.21 REST API](https://api.qdrant.tech/v-1-21-x/api-reference/search/query-points) for the compatibility target.
+The compatibility target is the [Qdrant 1.21 REST API](https://api.qdrant.tech/v-1-21-x/api-reference/search/query-points).

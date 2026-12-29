@@ -215,7 +215,13 @@ export function vectorPlan(c: Collection, req: QueryRequest, lookup: Lookup) {
   }
   let input: Vector | ((v: Vector) => number)
   let mmr: { diversity?: number; candidates_limit?: number } | undefined
-  if (typeof query !== 'object' || Array.isArray(query) || isSparse(query) || document(query))
+  if (
+    typeof query !== 'object' ||
+    Array.isArray(query) ||
+    query instanceof Float32Array ||
+    isSparse(query) ||
+    document(query)
+  )
     input = resolve(query)
   else if ('nearest' in query) {
     input = resolve(query.nearest)

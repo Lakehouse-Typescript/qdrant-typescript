@@ -200,10 +200,12 @@ export function query(c: Collection, req: QueryRequest, lookup: Lookup) {
 export function searchRequest(req: SearchRequest): QueryRequest {
   const { vector, ...args } = req
   check(
-    Array.isArray(vector) || (object(vector) && typeof vector.name === 'string' && vector.vector != null),
+    Array.isArray(vector) ||
+      vector instanceof Float32Array ||
+      (object(vector) && typeof vector.name === 'string' && vector.vector != null),
     'Expected a search vector',
   )
-  return Array.isArray(vector)
+  return Array.isArray(vector) || vector instanceof Float32Array
     ? { ...args, query: vector }
     : { ...args, using: vector.name, query: vector.vector }
 }

@@ -189,6 +189,15 @@ export class Limits {
         limited(count, cfg.upsert_max_batchsize, 'upsert batch size')
       } else if ('update_vectors' in op) limited(count, cfg.upsert_max_batchsize, 'vector update limit')
     }
+    this.#changes(c, changes, cost, upsert)
+  }
+  matrixWrite(c: Collection, count: number, changes: Changes) {
+    if (!this.config) return
+    limited(count, this.config.upsert_max_batchsize, 'upsert batch size')
+    this.#changes(c, changes, count, true)
+  }
+  #changes(c: Collection, changes: Changes, cost: number, upsert: boolean) {
+    const cfg = this.config!
     let count = c.points.size,
       payload = this.#payload,
       vectors = this.#vectors

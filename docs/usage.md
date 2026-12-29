@@ -2,6 +2,38 @@
 
 [Project and setup](../README.md)
 
+## Index and search typed matrices
+
+Pass a rank-two array from `numpy-typescript`, a tensor from `pytorch-typescript`, or a typed array with its shape directly to the embedded database. Each row represents one point or one query.
+
+```ts
+import { openDatabase } from 'qdrant-typescript'
+
+const db = openDatabase()
+try {
+  db.createCollection('gear', { vectors: { size: 2, distance: 'Euclid' } })
+  db.upsertMatrix('gear', {
+    ids: [10, 20, 30],
+    vectors: { data: new Float32Array([1, 2, 5, 4, 8, 6]), shape: [3, 2] },
+    payloads: [{ name: 'Hat' }, { name: 'Boots' }, { name: 'Coat' }],
+  })
+  const matches = db.queryMatrix('gear', {
+    vectors: { data: new Float64Array([8, 5, 1, 1]), shape: [2, 2] },
+    limit: 1,
+    with_payload: ['name'],
+  })
+  console.log(matches.map(({ points }) => points[0].payload?.name)) // ['Coat', 'Hat']
+} finally {
+  db.close()
+}
+```
+
+Set `shape` to `[rows, dimensions]`. Packed rows use `strides: [dimensions, 1]` and `offset: 0`. For a slice or transpose, supply the row and column strides and the starting offset in elements relative to the typed array. For example, `strides: [1, rows]` reads column-major data. Both calls accept `using` for a named dense vector.
+
+`upsertMatrix` validates the entire batch before committing one operation. Each ID and optional payload corresponds to the same row. The database owns its copy of the values, so you can reuse the input buffer after the call. As with `upsert`, a matching point is replaced in full. Use `update_mode` and `update_filter` to control which rows are written.
+
+`queryMatrix` returns one `{ points }` result per row in input order. Each search uses the same filter, limit, payload projection and search parameters. Collection batch limits apply to both calls.
+
 ## Diversify search results
 
 In the [embedded query](../README.md#search-in-your-process), add this inside the `try` block.

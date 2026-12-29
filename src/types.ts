@@ -9,7 +9,14 @@ export interface BM25Document {
   text: string
   options?: Payload & { k?: number; b?: number; avg_len?: number; language?: 'english' | 'none' }
 }
-export type InputVector = Vector | BM25Document
+/** Packed row-major float32 embeddings, with one vector per point. */
+export interface EmbeddingMatrix {
+  readonly data: Float32Array
+  readonly rows: number
+  readonly dimensions: number
+}
+export type InputVector = Vector | BM25Document | Float32Array
+export type VectorColumn = InputVector[] | EmbeddingMatrix
 export type PointVectors = InputVector | Record<string, InputVector>
 export type VectorInput = PointId | InputVector
 export interface HnswConfig extends Payload {
@@ -160,11 +167,28 @@ export interface Upsert {
   points?: Point[]
   batch?: {
     ids: PointId[]
-    vectors: InputVector[] | Record<string, InputVector[]>
+    vectors: VectorColumn | Record<string, VectorColumn>
     payloads?: (Payload | null)[]
   }
   update_mode?: 'upsert' | 'insert_only' | 'update_only'
   update_filter?: Filter
+}
+/** A rank-two view, with optional offset and strides measured in elements. */
+export interface DenseMatrix {
+  readonly data:
+    Float32Array | Float64Array | Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array
+  readonly shape: readonly number[]
+  readonly strides?: readonly number[]
+  readonly offset?: number
+}
+export interface MatrixUpsert extends Pick<Upsert, 'update_mode' | 'update_filter'> {
+  ids: readonly PointId[]
+  payloads?: readonly (Payload | null)[]
+  vectors: DenseMatrix
+  using?: string
+}
+export interface MatrixQuery extends Omit<QueryRequest, 'query' | 'prefetch' | 'lookup_from'> {
+  vectors: DenseMatrix
 }
 export interface Selector {
   points?: PointId[]
@@ -280,7 +304,7 @@ export interface QueryRequest extends Projection {
   with_prefetch_scores?: boolean
 }
 export interface SearchRequest extends Omit<QueryRequest, 'query' | 'prefetch'> {
-  vector: number[] | { name: string; vector: Vector }
+  vector: number[] | Float32Array | { name: string; vector: Vector | Float32Array }
 }
 export interface GroupRequest extends QueryRequest {
   group_by: string

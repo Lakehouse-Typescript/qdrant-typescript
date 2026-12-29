@@ -1,14 +1,24 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { openDatabase } from './database.js'
 import { startServer } from './server.js'
 
-const help = `qdrant-typescript 0.1.0
+const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
+const help = `qdrant-typescript ${version}
+
+Usage:
 
   qdrant-ts [serve] [--data DIR | --memory] [--host ADDRESS] [--port PORT]
   qdrant-ts backup FILE [--data DIR] [--collection NAME]
   qdrant-ts restore FILE [--data DIR] [--collection NAME] [--overwrite]
+
+  -h, --help     Show this help
+  -v, --version  Print the package version
+
+Example:
+  qdrant-ts serve --memory --port 6333
 
 The server defaults to 127.0.0.1:6333 and ./data.
 Use QDRANT__SERVICE__API_KEY to require an API key.
@@ -34,7 +44,7 @@ async function main() {
     return
   }
   if (values.version) {
-    console.log('0.1.0')
+    console.log(version)
     return
   }
   const [command = 'serve', file] = positionals
@@ -84,6 +94,11 @@ async function main() {
   }
 }
 main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error)
+  if (error instanceof Error && 'code' in error && error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
+    const message = error.message.split('. To specify a positional argument')[0]
+    console.error(`qdrant-ts: ${message}\nRun qdrant-ts --help for usage.`)
+  } else {
+    console.error(error instanceof Error ? error.message : error)
+  }
   process.exitCode = 1
 })

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { Collection } from './collection.js'
 import { check, missing, name, object, own, payload, pointId, QdrantError, string } from './core.js'
-import { stage } from './mutations.js'
+import { stage, stageMatrix, type Changes } from './mutations.js'
+import { matrixRows } from './matrix.js'
 import { projector } from './paths.js'
 import { facet, groups, matrix, query, scroll, searchRequest } from './query.js'
 import { checksum, pack, Snapshots, unpack } from './snapshots.js'
@@ -16,7 +17,9 @@ import type {
   FieldSchema,
   Filter,
   GroupRequest,
+  MatrixQuery,
   MatrixRequest,
+  MatrixUpsert,
   Operation,
   PointId,
   Projection,
@@ -312,10 +315,21 @@ export class QdrantDatabase {
   batchUpdate(key: string, req: { operations: Operation[] }) {
     const c = this.#get(key)
     const { changes, results, version } = stage(c, req.operations)
+    this.#commit(c, changes, version)
+    return results
+  }
+  #commit(c: Collection, changes: Changes, version: number) {
     this.#disk?.write({ ...c.def, version }, changes)
     for (const [id, next] of changes) c.replace(id, next)
     c.def.version = version
-    return results
+  }
+  /** Atomically write a point for each row of a dense matrix. */
+  upsertMatrix(key: string, req: MatrixUpsert): UpdateResult {
+    const c = this.#get(key)
+    check(object(req), 'Expected a matrix upsert')
+    const { changes, version } = stageMatrix(c, req)
+    this.#commit(c, changes, version)
+    return { operation_id: version, status: 'completed' }
   }
   #write(key: string, op: Operation) {
     return this.batchUpdate(key, { operations: [op] })[0]
@@ -378,6 +392,20 @@ export class QdrantDatabase {
   }
   queryGroups(key: string, req: GroupRequest) {
     return groups(this.#get(key), req, this.#get)
+  }
+  /** Search once per row, preserving input order and sharing query options. */
+  queryMatrix(key: string, req: MatrixQuery) {
+    const c = this.#get(key)
+    check(object(req), 'Expected a matrix query')
+    const { vectors, ...options } = req
+    const matrix = matrixRows(c.config, req.using ?? '', vectors)
+    c.limits.batch(matrix.count)
+    const row: number[] = []
+    const results = []
+    for (let i = 0; i < matrix.count; i++) {
+      results.push(query(c, { ...options, query: matrix.row(i, row) }, this.#get))
+    }
+    return results
   }
   queryBatch(key: string, req: QueryBatch) {
     const c = this.#get(key)

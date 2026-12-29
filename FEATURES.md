@@ -19,6 +19,28 @@ A point accepts an unsigned 64-bit integer or a UUID. Use `bigint` for IDs above
 
 Upsert accepts point lists and column batches. Choose `upsert`, `insert_only`, or `update_only` with `update_mode`. Use `update_filter` for conditional writes. A point upsert replaces the record. A vector update preserves the other vectors and the payload. A batch stages operations in order and commits them together.
 
+### Use packed embeddings
+
+The embedded API reads a LiteLLM `embeddingMatrix` directly as a batch column. A LangChain `Float32Array[]` works in the same position. For named vectors, use a separate column for each name. Elements in the packed matrix follow row-major order, and the view can start at any float offset.
+
+```ts
+import { openDatabase } from 'qdrant-typescript'
+
+const db = openDatabase()
+db.createCollection('docs', { vectors: { size: 2, distance: 'Cosine' } })
+const ids = [9007199254740993n, 9007199254740995n]
+const vectors = { data: Float32Array.of(3, 4, 0, 1), rows: 2, dimensions: 2 }
+const payloads = ids.map((id, index) => ({ source: id.toString(), index }))
+db.upsert('docs', { batch: { ids, vectors, payloads } })
+
+const query = vectors.data.subarray(0, 2)
+const { points } = db.query('docs', { query, with_payload: true, limit: 1 })
+console.log(points[0]?.id, points[0]?.payload?.index) // 9007199254740993n, 0
+db.close()
+```
+
+Each row lines up with its ID and payload at the same index. The database owns the stored vector values, so callers can refill the original buffer as soon as `upsert` returns. Use ordinary JSON arrays with the REST API.
+
 ## Read paths
 
 | Method | Result |
