@@ -6,19 +6,22 @@ import { openDatabase } from './database.js'
 import { startServer } from './server.js'
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
+const invokedName = process.argv[1]?.split(/[\\/]/).pop()
+const cliName = invokedName === 'qdrant-typescript' ? invokedName : 'qdrant-ts'
+
 const help = `qdrant-typescript ${version}
 
 Usage:
 
-  qdrant-ts [serve] [--data DIR | --memory] [--host ADDRESS] [--port PORT]
-  qdrant-ts backup FILE [--data DIR] [--collection NAME]
-  qdrant-ts restore FILE [--data DIR] [--collection NAME] [--overwrite]
+  ${cliName} [serve] [--data DIR | --memory] [--host ADDRESS] [--port PORT]
+  ${cliName} backup FILE [--data DIR] [--collection NAME]
+  ${cliName} restore FILE [--data DIR] [--collection NAME] [--overwrite]
 
   -h, --help     Show this help
   -v, --version  Print the package version
 
 Example:
-  qdrant-ts serve --memory --port 6333
+  ${cliName} serve --memory --port 6333
 
 The server defaults to 127.0.0.1:6333 and ./data.
 Use QDRANT__SERVICE__API_KEY to require an API key.
@@ -96,7 +99,7 @@ async function main() {
 main().catch((error) => {
   if (error instanceof Error && 'code' in error && error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
     const message = error.message.split('. To specify a positional argument')[0]
-    console.error(`qdrant-ts: ${message}\nRun qdrant-ts --help for usage.`)
+    console.error(`${cliName}: ${message}\nRun ${cliName} --help for usage.`)
   } else {
     console.error(error instanceof Error ? error.message : error)
   }
