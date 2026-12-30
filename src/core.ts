@@ -83,8 +83,14 @@ export function compareId(a: PointId, b: PointId): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-// Keep integer tokens lossless on the wire and in durable storage.
+// A bare JSON integer outside the safe range has at least 16 digits. Quoted IDs and
+// fractional coordinates can stay on the native path without a reviver for each scalar.
+const wideInteger = /(?:^|[:,[\s])-?\d{16,}(?=[,\]}\s]|$)/
+
 export function parse(text: string): unknown {
+  if (!wideInteger.test(text)) {
+    return JSON.parse(text)
+  }
   return JSON.parse(text, (_key, value, context?: { source?: string }) => {
     if (
       typeof value === 'number' &&
@@ -108,18 +114,28 @@ export function serialize(value: unknown): string {
     return x
   })
 }
+export function payloadBigInt(value: unknown): value is bigint {
+  return typeof value === 'bigint' && value >= -9223372036854775808n && value <= 18446744073709551615n
+}
+
 export function payload(value: unknown, baseDepth = 0): Payload {
   check(object(value), 'Expected a payload object')
+  let smallBigInt = false
   const visit = (v: unknown, depth: number): void => {
     check(depth < 100 || !(object(v) || Array.isArray(v)), 'Payload is nested too deeply')
     if (v === null || typeof v === 'string' || typeof v === 'boolean' || finite(v)) return
     if (typeof v === 'bigint') {
-      check(v >= -9223372036854775808n && v <= 18446744073709551615n, 'Integer out of range')
+      check(payloadBigInt(v), 'Integer out of range')
+      if (Number.isSafeInteger(Number(v))) {
+        smallBigInt = true
+      }
       return
     }
     check(Array.isArray(v) || object(v), 'Expected JSON payload values')
     for (const item of Object.values(v)) visit(item, depth + 1)
   }
   visit(value, baseDepth)
-  return structuredClone(value)
+  // The HTTP and storage readers both return safe integers as numbers. Give an
+  // embedded write the same representation before building its field indexes.
+  return smallBigInt ? (parse(serialize(value)) as Payload) : structuredClone(value)
 }

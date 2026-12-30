@@ -103,9 +103,9 @@ export type FieldSchema = FieldType | ({ type: FieldType } & Payload)
 export type GeoPoint = { lon: number; lat: number }
 export type Bounds<T = number> = { gt?: T; gte?: T; lt?: T; lte?: T }
 export type Match =
-  | { value: string | boolean | number }
-  | { any: (string | number)[] }
-  | { except: (string | number)[] }
+  | { value: string | boolean | number | bigint }
+  | { any: (string | number | bigint)[] }
+  | { except: (string | number | bigint)[] }
   | { text: string }
   | { text_any: string }
   | { phrase: string }
@@ -114,7 +114,7 @@ export type Match =
 export interface FieldCondition {
   key: string
   match?: Match
-  range?: Bounds<number | string>
+  range?: Bounds<number | bigint | string>
   values_count?: Bounds
   geo_radius?: { center: GeoPoint; radius: number }
   geo_bounding_box?: { top_left: GeoPoint; bottom_right: GeoPoint }
@@ -328,7 +328,7 @@ export interface FacetRequest {
   limit?: number
   exact?: boolean
 }
-export type FacetValue = number | string | boolean
+export type FacetValue = number | bigint | string | boolean
 export interface SnapshotInfo {
   name: string
   creation_time: string

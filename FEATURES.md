@@ -70,6 +70,8 @@ Use `with_payload` for whole payloads, field lists, or include and exclude proje
 
 Filters support `must`, `must_not`, `should`, `min_should`, nested object arrays, point IDs, vector presence, slices, missing and null values, numeric and datetime ranges, value counts, text, prefix, substring, radius, bounding box and polygon conditions.
 
+Use `bigint` for exact integer payloads and filters above the safe number range. For example, `{ key: 'at_ns', range: { gt: 1798550000000000000n } }` selects later timestamps. Equality, `any`, `except` and ranges keep adjacent values distinct. Safe integers are returned as numbers, including values written as `bigint`. Wider integers use exact predicate scans. A quoted decimal ID stays a string.
+
 For arrays of objects, use `offers[].price` to match any price. Use a nested condition on `offers` to keep several conditions on the same offer. Use an integer, float or datetime range index for `order_by`. Use a keyword, integer, UUID or boolean index for facets.
 
 ## REST compatibility

@@ -5,6 +5,7 @@ import {
   integer,
   object,
   pointId,
+  payloadBigInt,
   QdrantError,
   string,
   validate,
@@ -53,23 +54,24 @@ export function timestamp(value: unknown) {
     return NaN
   return Date.parse(value.length > 10 && !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value + 'Z' : value)
 }
-function bounds(range: Bounds<number | string>, count = false) {
+function bounds(range: Bounds<number | bigint | string>, count = false) {
   check(Boolean(object(range)), 'Expected range bounds')
   const entries = Object.entries(range).filter(([, value]) => value != null)
   const dates = typeof entries[0]?.[1] === 'string'
   const tests = entries.map(([op, raw]) => {
     const limit = dates ? timestamp(raw) : raw
     check(
-      finite(limit) && (!count || (!dates && Number.isSafeInteger(limit) && limit >= 0)),
+      (finite(limit) || payloadBigInt(limit)) &&
+        (!count || (!dates && Number.isSafeInteger(limit) && limit >= 0)),
       'Invalid range bound',
     )
     check(['gt', 'gte', 'lt', 'lte'].includes(op), 'Unknown range operator')
-    return (x: number) =>
+    return (x: number | bigint) =>
       op === 'gt' ? x > limit : op === 'gte' ? x >= limit : op === 'lt' ? x < limit : x <= limit
   })
   return (v: unknown) => {
     const value = dates ? timestamp(v) : v
-    return finite(value) && tests.every((test) => test(value))
+    return (finite(value) || payloadBigInt(value)) && tests.every((test) => test(value))
   }
 }
 
@@ -111,20 +113,23 @@ export function tokens(text: string, config: Payload, scoring = false) {
     return filtered.map(stem)
   return filtered
 }
+function matchValue(value: unknown): unknown {
+  if (payloadBigInt(value)) {
+    return Number.isSafeInteger(Number(value)) ? Number(value) : value
+  }
+  check(typeof value === 'string' || Number.isSafeInteger(value), 'Invalid match value')
+  return value
+}
 function matcher(match: Match, config?: Payload): (v: unknown) => boolean {
   check(Boolean(object(match)) && Object.keys(match).length === 1, 'Expected one match operator')
   if ('value' in match) {
-    const x = match.value
-    check(typeof x === 'string' || typeof x === 'boolean' || Number.isSafeInteger(x), 'Invalid match value')
+    const x = typeof match.value === 'boolean' ? match.value : matchValue(match.value)
     return (v) => v === x
   }
   if ('any' in match || 'except' in match) {
     const list = 'any' in match ? match.any : match.except
-    check(
-      Array.isArray(list) && list.every((x) => typeof x === 'string' || Number.isSafeInteger(x)),
-      'Invalid match values',
-    )
-    const set = new Set<unknown>(list)
+    check(Array.isArray(list), 'Invalid match values')
+    const set = new Set(list.map(matchValue))
     return (v) => ('any' in match ? set.has(v) : v !== null && !set.has(v))
   }
   const [op, query] = Object.entries(match)[0]
@@ -180,6 +185,19 @@ function field(c: FieldCondition, text: TextConfig): Predicate {
     tests.length || count || typeof c.is_empty === 'boolean' || typeof c.is_null === 'boolean',
     'At least one field condition must be specified',
   )
+  // A top-level scalar or array can be tested directly. This keeps the common
+  // equality filter from constructing a path result array for every candidate.
+  if (parts.length === 1 && tests.length === 1 && !count && c.is_empty == null && c.is_null == null) {
+    const key = parts[0] as string
+    const matches = tests[0]
+    return ({ payload }) => {
+      if (!Object.hasOwn(payload, key)) {
+        return false
+      }
+      const value = payload[key]
+      return Array.isArray(value) ? value.some(matches) : matches(value)
+    }
+  }
   return (p) => {
     const raw = read(p.payload, parts)
     if (c.is_empty != null && raw.every((x) => x == null || (Array.isArray(x) && !x.length)) === c.is_empty)
@@ -253,6 +271,9 @@ export function compile(filter?: Filter, text: TextConfig = () => undefined, dep
       'Invalid min_should',
     )
   const optional = predicates(min?.conditions)
+  if (must.length === 1 && !not.length && filter.should == null && !min) {
+    return must[0]
+  }
   return (p) => {
     if (
       !must.every((f) => f(p)) ||

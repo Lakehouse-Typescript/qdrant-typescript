@@ -20,7 +20,17 @@ import type {
   Vector,
   VectorInput,
 } from './types.js'
-import { type Metric, average, isSparse, metric, multi, prepare, score, smaller } from './vectors.js'
+import {
+  type Metric,
+  average,
+  denseScore,
+  isSparse,
+  metric,
+  multi,
+  prepare,
+  score,
+  smaller,
+} from './vectors.js'
 
 export interface Hit {
   point: StoredPoint
@@ -35,13 +45,14 @@ function compare(a: Hit, b: Hit, asc: boolean) {
 }
 
 // Keep the worst retained hit at the root so the scan uses O(limit + offset) space.
-export function best(rows: Iterable<Hit>, limit: number, asc: boolean, threshold?: number) {
+function topHits(limit: number, asc: boolean, threshold?: number) {
   const heap: Hit[] = []
   const cutoff = threshold == null ? undefined : Math.fround(threshold)
   const worse = (a: Hit, b: Hit) => compare(a, b, asc) > 0
-  for (const hit of rows) {
-    if (cutoff != null && (asc ? Math.fround(hit.score) >= cutoff : Math.fround(hit.score) <= cutoff))
-      continue
+  function add(hit: Hit) {
+    if (cutoff != null && (asc ? Math.fround(hit.score) >= cutoff : Math.fround(hit.score) <= cutoff)) {
+      return
+    }
     if (heap.length < limit) {
       let i = heap.length
       while (i > 0) {
@@ -64,7 +75,23 @@ export function best(rows: Iterable<Hit>, limit: number, asc: boolean, threshold
       heap[i] = hit
     }
   }
-  return heap.sort((a, b) => compare(a, b, asc))
+  function consider(point: StoredPoint, score: number) {
+    // Most points miss the current cutoff. Only allocate a hit for candidates
+    // that can enter the heap, including ties decided by point ID.
+    if (heap.length === limit && (asc ? score > heap[0].score : score < heap[0].score)) {
+      return
+    }
+    add({ point, score })
+  }
+  return { add, consider, sorted: () => heap.sort((a, b) => compare(a, b, asc)) }
+}
+
+export function best(rows: Iterable<Hit>, limit: number, asc: boolean, threshold?: number) {
+  const hits = topHits(limit, asc, threshold)
+  for (const hit of rows) {
+    hits.add(hit)
+  }
+  return hits.sorted()
 }
 
 export function fusion(lists: Hit[][], mode: 'rrf' | 'dbsf', k = 2, weights?: number[]) {
@@ -244,20 +271,34 @@ export function vectorPlan(c: Collection, req: QueryRequest, lookup: Lookup) {
     ids = sparse.ids
     input = sparse.vector
   }
-  const rank = typeof input === 'function' ? input : (v: Vector) => score(input as Vector, v, distance)
-  function* run(points: Iterable<StoredPoint>) {
+  // A named vector has a single representation across its collection. Resolve the
+  // dense scoring path once instead of rechecking both operands for every point.
+  const dense = Array.isArray(input) && !multi(input) ? input : undefined
+  let rank: (vector: Vector) => number
+  if (typeof input === 'function') {
+    rank = input
+  } else if (dense) {
+    rank = (vector) => denseScore(dense, vector as number[], distance)
+  } else {
+    const queryVector = input
+    rank = (vector) => score(queryVector, vector, distance)
+  }
+  function run(points: Iterable<StoredPoint>, limit: number, threshold?: number) {
+    const hits = topHits(limit, asc, threshold)
     for (const point of points) {
-      if (ignored.has(point.id) || (ids && !ids.has(point.id))) continue
+      if ((ignored.size && ignored.has(point.id)) || (ids && !ids.has(point.id))) {
+        continue
+      }
       const vector = own(point.vectors, key)
       if (vector) {
         const value = rank(vector)
         check(finite(value), 'Score exceeds the supported range')
-        yield { point, score: value }
+        hits.consider(point, value)
       }
     }
+    return hits.sorted()
   }
-  const dense = Array.isArray(input) && !multi(input) ? input : undefined
-  return { ids, asc, run, mmr, distance, key, dense, ignored: ignored.size }
+  return { ids, run, mmr, distance, key, dense, ignored: ignored.size }
 }
 
 export function diversify(rows: Hit[], limit: number, key: string, distance: Metric, diversity = 0.5) {

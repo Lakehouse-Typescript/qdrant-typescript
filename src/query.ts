@@ -170,7 +170,8 @@ function run(
       !candidates
         ? c.approximate(plan.key, plan.dense, ef, top + plan.ignored, filter, match)
         : undefined
-    rows = best(plan.run(points(candidates ?? plan.ids ?? approximate)), top, plan.asc, threshold)
+    const ids = candidates ?? plan.ids ?? approximate
+    rows = plan.run(ids || filter || parent ? points(ids) : c.points.values(), top, threshold)
     if (plan.mmr) rows = diversify(rows, size, plan.key, plan.distance, plan.mmr.diversity)
   }
   const result = rows.slice(offset, size)
