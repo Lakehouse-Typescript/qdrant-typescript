@@ -2,6 +2,92 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openDatabase } from 'qdrant-typescript'
 
+test('ordered integer pages skip unindexed values in scroll, query and reranking', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  db.createCollection('events')
+  const ns = 1798550000000000000n
+  const values = [1.5, 2, Number(ns), ns, ns + 1n, String(ns), [2, 2, ns + 1n]]
+  db.upsert('events', { points: values.map((n, id) => ({ id, vector: {}, payload: { n } })) })
+  db.createPayloadIndex('events', { field_name: 'n', field_schema: 'integer' })
+  const order_by = { key: 'n', start_from: 0.5 }
+  const pairs = ({ points }) => points.map((p) => [p.id, p.order_value])
+  const expected = [
+    [1, 2],
+    [6, 2],
+    [3, ns],
+    [4, ns + 1n],
+    [6, ns + 1n],
+  ]
+  assert.deepEqual(pairs(db.scroll('events', { order_by })), expected)
+  const query = { order_by }
+  assert.deepEqual(pairs(db.query('events', { query, offset: 1, limit: 3 })), expected.slice(1, 4))
+  const prefetch = { filter: { must: { has_id: [0, 1, 2, 3] } } }
+  assert.deepEqual(pairs(db.query('events', { query, prefetch })), [
+    [1, 2],
+    [3, ns],
+  ])
+})
+
+test('ordered queries apply selective and inherited filters before counting the page limit', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  db.createCollection('events', {
+    strict_mode_config: { enabled: true, unindexed_filtering_retrieve: false },
+  })
+  db.createPayloadIndex('events', { field_name: 'n', field_schema: { type: 'integer', lookup: false } })
+  db.createPayloadIndex('events', { field_name: 'tier', field_schema: 'integer' })
+  const points = Array.from({ length: 100 }, (_, id) => ({
+    id,
+    vector: {},
+    payload: { n: 99 - id, tier: id % 20 },
+  }))
+  db.upsert('events', { points })
+  const order_by = { key: 'n', start_from: 5n }
+  const filter = { must: { key: 'tier', match: { value: 3 } } }
+  const ids = ({ points }) => points.map((p) => p.id)
+  assert.deepEqual(ids(db.scroll('events', { order_by, limit: 2, filter })), [83, 63])
+  const prefetch = { query: { order_by }, limit: 2 }
+  assert.deepEqual(ids(db.query('events', { prefetch, query: { fusion: 'rrf' }, filter })), [83, 63])
+  const invalid = { must: { key: 'missing', match: { value: true } } }
+  assert.throws(() => db.scroll('events', { order_by, filter: invalid }), /Index required/)
+})
+
+test('ordered pages seek in both directions and pick up key and membership changes', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  db.createCollection('events')
+  db.createPayloadIndex('events', { field_name: 'price', field_schema: 'float' })
+  const add = (id, price, active = true) =>
+    db.upsert('events', { points: [{ id, vector: {}, payload: { price, active } }] })
+  add(4, 1.25)
+  add(3, 5.5)
+  add(1, 5.5)
+  add(2, 8, false)
+  const page = (direction, start_from) =>
+    db
+      .scroll('events', {
+        order_by: { key: 'price', direction, start_from },
+        filter: { must: { key: 'active', match: { value: true } } },
+        limit: 2,
+      })
+      .points.map((p) => p.id)
+  assert.deepEqual(page('asc', 2), [1, 3])
+  assert.deepEqual(page('desc'), [1, 3])
+  assert.deepEqual(page('desc', 5.5), [1, 3])
+  assert.deepEqual(page('desc', 5), [4])
+  assert.deepEqual(page('asc', 9), [])
+  assert.deepEqual(page('desc', 1), [])
+  add(0, 5.5)
+  assert.deepEqual(page('asc', 5.5), [0, 1])
+  db.setPayload('events', { points: [4], payload: { price: 6.25 } })
+  assert.deepEqual(page('desc'), [4, 0])
+  db.delete('events', { points: [4, 0] })
+  assert.deepEqual(page('desc'), [1, 3])
+  db.setPayload('events', { points: [2], payload: { active: true } })
+  assert.deepEqual(page('desc'), [2, 1])
+})
+
 for (const [distance, datatype = 'float32'] of [
   ['Cosine'],
   ['Euclid'],

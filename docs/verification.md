@@ -36,6 +36,14 @@ The upstream runner lists the selected modules and individual tests explicitly a
 
 ## Indexing and measurement
 
+### Ordered pages
+
+After `npm run build`, run `node scripts/benchmark-order.mjs` to measure the first ordered scroll and 50 warm reads over 100,000 distinct nanosecond timestamps. Each page checks 20 point IDs and their exact order values. The workload alternates between ascending and descending reads with different inclusive starting values.
+
+Integer and float indexes cache sorted keys on the first ordered read. The cache uses space proportional to the number of distinct values. Adding or removing a key invalidates the cache. Reads use current point IDs for each key and break ties by ascending ID in either direction. Prefetch results and small indexed subsets are sorted directly. Integer ordering skips fractional payloads and unsafe JavaScript numbers. Use `bigint` outside the safe integer range.
+
+### Vector search
+
 Use `npm run benchmark` for the default 10,000-point workload with 128-dimensional vectors. Set `HNSW=1` to include approximate queries and compare the top ten IDs to exact results. Set `POINTS`, `DIMENSIONS`, or `HNSW_EF` to change the workload.
 
 ```sh

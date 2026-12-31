@@ -4,7 +4,7 @@ import {
   finite,
   normalizeBigInt,
   own,
-  payloadBigInt,
+  payloadInteger,
   pointId,
   string,
   type StoredPoint,
@@ -15,14 +15,14 @@ import type { FieldType, Filter, OrderBy, OrderValue, PointId, SparseVector } fr
 import { Limits } from './limits.js'
 import { Hnsw } from './hnsw.js'
 import { denseParams, isSparse, metric, multi, validateConfig } from './vectors.js'
-import { type Definition, FieldIndex, type Postings, accepts, update } from './field-index.js'
+import { type Definition, FieldIndex, type Postings, accepts, compareOrder, update } from './field-index.js'
 export { type Definition } from './field-index.js'
 
 export type Lookup = (name: string) => Collection
 
 function orderValue(type: FieldType, raw: unknown) {
-  if (type === 'integer' && payloadBigInt(raw)) {
-    return raw
+  if (type === 'integer') {
+    return payloadInteger(raw) ? raw : undefined
   }
   const value = type === 'datetime' ? timestamp(raw) / 1000 : raw
   return finite(value) ? value : undefined
@@ -304,11 +304,14 @@ export class Collection {
     }
     return { points, next_page_offset: null }
   }
-  ordered(rows: Iterable<StoredPoint>, order?: OrderBy) {
-    if (order == null)
+  ordered(order: OrderBy, limit: number, filter?: Filter, base?: ReadonlySet<PointId>, parent?: Predicate) {
+    const rows = this.matching(filter, base, parent)
+    if (order == null) {
       return [...rows]
         .sort((a, b) => compareId(a.id, b.id))
+        .slice(0, limit)
         .map((point) => ({ point, order_value: undefined }))
+    }
     const { key, direction = 'asc', start_from } = typeof order === 'string' ? { key: order } : order
     string(key, 'Order key')
     const index = this.indexes.get(key)
@@ -318,27 +321,41 @@ export class Collection {
     )
     check(direction === 'asc' || direction === 'desc', 'Invalid order direction')
     const dir = direction === 'asc' ? 1 : -1
-    const start = orderValue(index.type, start_from)
+    // A numeric bound may fall between two indexed integers.
+    const start =
+      index.type === 'integer' && finite(start_from) ? start_from : orderValue(index.type, start_from)
     check(start_from == null || start !== undefined, 'Invalid start_from')
     const result: { point: StoredPoint; order_value: OrderValue }[] = []
+    // Small indexed subsets and prefetches are cheaper to sort directly.
+    if (index.type !== 'datetime' && !base) {
+      const match = this.filter(filter)
+      const subset = this.candidateIds(filter)
+      if (!subset || subset.size * 8 >= this.points.size) {
+        for (const { id, order_value } of index.numericOrder(start, dir)) {
+          const point = this.points.get(id)!
+          if (!match(point) || (parent && !parent(point))) {
+            continue
+          }
+          result.push({ point, order_value })
+          if (result.length === limit) {
+            break
+          }
+        }
+        return result
+      }
+    }
     for (const point of rows) {
       for (const value of new Set(fields(point.payload, index.parts))) {
         const v = orderValue(index.type, value)
-        if (v !== undefined && (start === undefined || (dir === 1 ? v >= start : v <= start))) {
+        if (v !== undefined && (start === undefined || compareOrder(v, start) * dir >= 0)) {
           result.push({ point, order_value: v })
         }
       }
     }
-    // Relational comparisons preserve adjacent bigints and work across number and bigint.
-    return result.sort((a, b) => {
-      if (a.order_value < b.order_value) {
-        return -dir
-      }
-      if (a.order_value > b.order_value) {
-        return dir
-      }
-      return compareId(a.point.id, b.point.id)
-    })
+    result.sort(
+      (a, b) => compareOrder(a.order_value, b.order_value) * dir || compareId(a.point.id, b.point.id),
+    )
+    return result.slice(0, limit)
   }
 
   info() {

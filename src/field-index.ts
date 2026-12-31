@@ -1,7 +1,24 @@
-import { check, finite, integer, payloadInteger, validate, string, type StoredPoint } from './core.js'
+import {
+  check,
+  compareId,
+  finite,
+  integer,
+  payloadInteger,
+  validate,
+  string,
+  type StoredPoint,
+} from './core.js'
 import { isGeo, timestamp, tokens } from './filter.js'
 import { fields, path, type Path } from './paths.js'
-import type { CollectionConfig, FacetValue, FieldSchema, FieldType, Payload, PointId } from './types.js'
+import type {
+  CollectionConfig,
+  FacetValue,
+  FieldSchema,
+  FieldType,
+  OrderValue,
+  Payload,
+  PointId,
+} from './types.js'
 
 export type Postings<T> = Map<T, Set<PointId>>
 export function update<T>(index: Postings<T>, key: T, id: PointId, add: boolean) {
@@ -44,11 +61,20 @@ export function accepts(type: FieldType, v: unknown) {
       return typeof v === 'string'
   }
 }
+// Subtraction would mix numbers and bigints or round adjacent timestamps.
+export function compareOrder(a: OrderValue, b: OrderValue) {
+  if (a < b) {
+    return -1
+  }
+  return a > b ? 1 : 0
+}
+
 export class FieldIndex {
   readonly type: FieldType
   readonly params: Payload
   readonly parts: Path
   readonly postings: Postings<FacetValue> = new Map()
+  #orderedKeys?: OrderValue[]
   readonly lengths = new Map<PointId, number>()
   readonly frequencies = new Map<PointId, Map<string, number>>()
   totalLength = 0
@@ -108,7 +134,41 @@ export class FieldIndex {
         this.frequencies.delete(id)
       }
     } else if (this.type !== 'geo') {
-      for (const value of new Set(values)) update(this.postings, value as FacetValue, id, add)
+      const before = this.postings.size
+      for (const value of new Set(values)) {
+        update(this.postings, value as FacetValue, id, add)
+      }
+      // Each call only adds or only removes. Membership changes within an
+      // existing key are visible through the live posting list.
+      if (before !== this.postings.size) {
+        this.#orderedKeys = undefined
+      }
+    }
+  }
+  *numericOrder(start: OrderValue | undefined, dir: 1 | -1) {
+    const keys = (this.#orderedKeys ??= [...this.postings.keys()]
+      .filter((key) => typeof key === 'number' || typeof key === 'bigint')
+      .sort(compareOrder))
+    const at = (i: number) => keys[dir === 1 ? i : keys.length - 1 - i]
+    let lo = 0,
+      hi = keys.length
+    if (start !== undefined) {
+      while (lo < hi) {
+        const mid = lo + Math.floor((hi - lo) / 2)
+        if (compareOrder(at(mid), start) * dir < 0) {
+          lo = mid + 1
+        } else {
+          hi = mid
+        }
+      }
+    }
+    for (let i = lo; i < keys.length; i++) {
+      const order_value = at(i)
+      const ids = this.postings.get(order_value)!
+      // Even descending pages break ties by ascending point ID.
+      for (const id of ids.size === 1 ? ids : [...ids].sort(compareId)) {
+        yield { id, order_value }
+      }
     }
   }
   bm25(query: string, k1 = 1.2, b = 0.75) {

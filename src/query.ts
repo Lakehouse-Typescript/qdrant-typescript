@@ -115,8 +115,7 @@ function run(
       rows = shuffle([...points()], size).map((point) => ({ point, score: 1, unscored: true }))
     } else
       rows = c
-        .ordered(points(), q.order_by)
-        .slice(0, size)
+        .ordered(q.order_by, size, filter, candidates, parent)
         .map(({ point, order_value }) => ({ point, score: 1, unscored: true, order_value }))
   } else if (object(q) && ('fusion' in q || 'rrf' in q || 'dbsf' in q)) {
     if (req.using != null)
@@ -275,9 +274,9 @@ export function scroll(c: Collection, req: Scroll) {
     const page = c.page(req.filter, from, limit)
     return { points: page.points.map(project), next_page_offset: page.next_page_offset }
   }
-  const rows = c.ordered(c.matching(req.filter), order)
+  const rows = c.ordered(order, limit, req.filter)
   return {
-    points: rows.slice(0, limit).map(({ point, order_value }) => ({
+    points: rows.map(({ point, order_value }) => ({
       ...project(point),
       ...(order_value == null ? {} : { order_value }),
     })),
