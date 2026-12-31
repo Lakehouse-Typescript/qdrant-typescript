@@ -13,6 +13,7 @@ import {
 import type { Collection, Lookup } from './collection.js'
 import type {
   ContextPair,
+  OrderValue,
   PointId,
   QueryRequest,
   Recommendation,
@@ -35,7 +36,7 @@ import {
 export interface Hit {
   point: StoredPoint
   score: number
-  order_value?: number
+  order_value?: OrderValue
   unscored?: boolean
   prefetch?: (Hit | undefined)[]
 }

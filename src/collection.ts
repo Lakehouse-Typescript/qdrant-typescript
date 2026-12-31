@@ -1,7 +1,17 @@
-import { check, compareId, finite, own, pointId, string, type StoredPoint } from './core.js'
+import {
+  check,
+  compareId,
+  finite,
+  normalizeBigInt,
+  own,
+  payloadBigInt,
+  pointId,
+  string,
+  type StoredPoint,
+} from './core.js'
 import { compile, list, timestamp, type Predicate } from './filter.js'
 import { fields } from './paths.js'
-import type { Filter, OrderBy, PointId, SparseVector } from './types.js'
+import type { FieldType, Filter, OrderBy, OrderValue, PointId, SparseVector } from './types.js'
 import { Limits } from './limits.js'
 import { Hnsw } from './hnsw.js'
 import { denseParams, isSparse, metric, multi, validateConfig } from './vectors.js'
@@ -9,6 +19,14 @@ import { type Definition, FieldIndex, type Postings, accepts, update } from './f
 export { type Definition } from './field-index.js'
 
 export type Lookup = (name: string) => Collection
+
+function orderValue(type: FieldType, raw: unknown) {
+  if (type === 'integer' && payloadBigInt(raw)) {
+    return raw
+  }
+  const value = type === 'datetime' ? timestamp(raw) / 1000 : raw
+  return finite(value) ? value : undefined
+}
 
 // Search the old graph while a replacement is built. Changes after the
 // snapshot belong to both indexes, including updates to points yet to be added.
@@ -235,13 +253,11 @@ export class Collection {
       if ('key' in condition && condition.match && Object.keys(condition).length === 2) {
         const field = this.indexes.get(condition.key)
         const match = condition.match
-        if (
-          field &&
-          'value' in match &&
-          ['bool', 'integer', 'keyword', 'float'].includes(field.type) &&
-          accepts(field.type, match.value)
-        ) {
-          possible = field.postings.get(match.value) ?? new Set()
+        if (field && 'value' in match && ['bool', 'integer', 'keyword', 'float'].includes(field.type)) {
+          const value = typeof match.value === 'bigint' ? normalizeBigInt(match.value) : match.value
+          if (accepts(field.type, value)) {
+            possible = field.postings.get(value) ?? new Set()
+          }
         }
       }
       if (possible && (!ids || possible.size < ids.size)) ids = possible
@@ -292,7 +308,7 @@ export class Collection {
     if (order == null)
       return [...rows]
         .sort((a, b) => compareId(a.id, b.id))
-        .map((point) => ({ point, order_value: undefined as number | undefined }))
+        .map((point) => ({ point, order_value: undefined }))
     const { key, direction = 'asc', start_from } = typeof order === 'string' ? { key: order } : order
     string(key, 'Order key')
     const index = this.indexes.get(key)
@@ -302,17 +318,27 @@ export class Collection {
     )
     check(direction === 'asc' || direction === 'desc', 'Invalid order direction')
     const dir = direction === 'asc' ? 1 : -1
-    const number = (v: unknown) => (index.type === 'datetime' ? timestamp(v) / 1000 : finite(v) ? v : NaN)
-    const start = start_from == null ? undefined : number(start_from)
-    check(start === undefined || finite(start), 'Invalid start_from')
-    const result: { point: StoredPoint; order_value: number }[] = []
-    for (const point of rows)
+    const start = orderValue(index.type, start_from)
+    check(start_from == null || start !== undefined, 'Invalid start_from')
+    const result: { point: StoredPoint; order_value: OrderValue }[] = []
+    for (const point of rows) {
       for (const value of new Set(fields(point.payload, index.parts))) {
-        const v = number(value)
-        if (finite(v) && (start === undefined || (v - start) * dir >= 0))
+        const v = orderValue(index.type, value)
+        if (v !== undefined && (start === undefined || (dir === 1 ? v >= start : v <= start))) {
           result.push({ point, order_value: v })
+        }
       }
-    return result.sort((a, b) => dir * (a.order_value - b.order_value) || compareId(a.point.id, b.point.id))
+    }
+    // Relational comparisons preserve adjacent bigints and work across number and bigint.
+    return result.sort((a, b) => {
+      if (a.order_value < b.order_value) {
+        return -dir
+      }
+      if (a.order_value > b.order_value) {
+        return dir
+      }
+      return compareId(a.point.id, b.point.id)
+    })
   }
 
   info() {

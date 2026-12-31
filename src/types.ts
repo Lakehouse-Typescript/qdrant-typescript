@@ -152,7 +152,7 @@ export interface PointRecord {
   id: PointId
   payload?: Payload
   vector?: Vectors
-  order_value?: number
+  order_value?: OrderValue
 }
 export interface PrefetchScore {
   score: number | null
@@ -222,7 +222,8 @@ export type AliasAction =
   | { create_alias: { alias_name: string; collection_name: string } }
   | { delete_alias: { alias_name: string } }
   | { rename_alias: { old_alias_name: string; new_alias_name: string } }
-export type OrderBy = string | { key: string; direction?: 'asc' | 'desc'; start_from?: number | string }
+export type OrderValue = number | bigint
+export type OrderBy = string | { key: string; direction?: 'asc' | 'desc'; start_from?: OrderValue | string }
 export interface Scroll extends Projection {
   filter?: Filter
   limit?: number
@@ -312,7 +313,7 @@ export interface GroupRequest extends QueryRequest {
   with_lookup?: string | ({ collection: string } & Projection)
 }
 export interface Group {
-  id: string | number
+  id: string | number | bigint
   hits: ScoredPoint[]
   lookup?: PointRecord | null
 }

@@ -3,6 +3,7 @@ import {
   check,
   finite,
   integer,
+  normalizeBigInt,
   object,
   pointId,
   payloadBigInt,
@@ -115,7 +116,7 @@ export function tokens(text: string, config: Payload, scoring = false) {
 }
 function matchValue(value: unknown): unknown {
   if (payloadBigInt(value)) {
-    return Number.isSafeInteger(Number(value)) ? Number(value) : value
+    return normalizeBigInt(value)
   }
   check(typeof value === 'string' || Number.isSafeInteger(value), 'Invalid match value')
   return value

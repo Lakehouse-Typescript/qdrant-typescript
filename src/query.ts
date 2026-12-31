@@ -6,6 +6,7 @@ import {
   integer,
   object,
   own,
+  payloadInteger,
   pointId,
   QdrantError,
   validate,
@@ -224,7 +225,7 @@ export function groups(c: Collection, req: GroupRequest, lookup: Lookup) {
       reason + ' for "' + req.group_by + '". Help: Create an index supporting `match` for this key.',
     )
   }
-  const byId = new Map<string | number, Group>()
+  const byId = new Map<Group['id'], Group>()
   const project = scored(c, req)
   const target = typeof req.with_lookup === 'string' ? { collection: req.with_lookup } : req.with_lookup
   const other = target ? lookup(target.collection) : undefined
@@ -239,7 +240,9 @@ export function groups(c: Collection, req: GroupRequest, lookup: Lookup) {
     limit * size,
   )) {
     for (const value of new Set(fields(hit.point.payload, key))) {
-      if (typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value))) continue
+      if (typeof value !== 'string' && !payloadInteger(value)) {
+        continue
+      }
       let group = byId.get(value)
       if (!group) {
         if (byId.size >= limit) continue

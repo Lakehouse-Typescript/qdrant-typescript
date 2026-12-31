@@ -117,6 +117,14 @@ export function serialize(value: unknown): string {
 export function payloadBigInt(value: unknown): value is bigint {
   return typeof value === 'bigint' && value >= -9223372036854775808n && value <= 18446744073709551615n
 }
+export function payloadInteger(value: unknown): value is number | bigint {
+  return Number.isSafeInteger(value) || payloadBigInt(value)
+}
+
+// Payloads use numbers in the safe range. Predicates and posting lists must use the same keys.
+export function normalizeBigInt(value: bigint) {
+  return value >= Number.MIN_SAFE_INTEGER && value <= Number.MAX_SAFE_INTEGER ? Number(value) : value
+}
 
 export function payload(value: unknown, baseDepth = 0): Payload {
   check(object(value), 'Expected a payload object')
@@ -126,7 +134,7 @@ export function payload(value: unknown, baseDepth = 0): Payload {
     if (v === null || typeof v === 'string' || typeof v === 'boolean' || finite(v)) return
     if (typeof v === 'bigint') {
       check(payloadBigInt(v), 'Integer out of range')
-      if (Number.isSafeInteger(Number(v))) {
+      if (typeof normalizeBigInt(v) === 'number') {
         smallBigInt = true
       }
       return

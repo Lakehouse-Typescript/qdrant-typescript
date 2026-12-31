@@ -1,4 +1,4 @@
-import { check, finite, integer, validate, string, type StoredPoint } from './core.js'
+import { check, finite, integer, payloadInteger, validate, string, type StoredPoint } from './core.js'
 import { isGeo, timestamp, tokens } from './filter.js'
 import { fields, path, type Path } from './paths.js'
 import type { CollectionConfig, FacetValue, FieldSchema, FieldType, Payload, PointId } from './types.js'
@@ -29,7 +29,7 @@ export interface Definition {
 export function accepts(type: FieldType, v: unknown) {
   switch (type) {
     case 'integer':
-      return Number.isSafeInteger(v)
+      return payloadInteger(v)
     case 'float':
       return finite(v)
     case 'bool':

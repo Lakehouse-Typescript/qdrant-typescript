@@ -37,6 +37,7 @@ test('integer predicates agree before and after indexing and reopening a packed 
         .points.map((p) => p.id)
     assert.deepEqual(select({ match: { value: adjacent } }), [6])
     assert.deepEqual(select({ match: { value: 1 } }), [4])
+    assert.deepEqual(select({ match: { value: 1n } }), [4])
     assert.deepEqual(select({ match: { value: -1n } }, 'nested.values'), [2])
     assert.deepEqual(select({ match: { any: [min, 0n, max] } }), [0, 3, 7])
     assert.deepEqual(select({ match: { except: [min, 1, adjacent, max] } }), [1, 2, 3, 5, 8])
@@ -49,12 +50,89 @@ test('integer predicates agree before and after indexing and reopening a packed 
     assert.throws(() => select({ range: { lt: min - 1n } }), /Invalid range/)
     assert.throws(() => select({ values_count: { gt: max } }), /Invalid range/)
   }
+  function verifyIndex() {
+    verify()
+    const expected = [min, -adjacent, -1, 0, 1, adjacent - 1n, adjacent, max]
+    assert.equal(db.getCollection('quotes').payload_schema.value.points, expected.length)
+    assert.deepEqual(
+      db.facet('quotes', { key: 'value' }).hits,
+      expected.map((value) => ({ value, count: 1 })),
+    )
+    const page = db.scroll('quotes', { order_by: 'value' })
+    assert.deepEqual(
+      page.points.map((p) => p.order_value),
+      expected,
+    )
+    const order_by = { key: 'value', direction: 'desc', start_from: adjacent }
+    const result = db.query('quotes', { query: { order_by }, limit: 3 })
+    assert.deepEqual(
+      result.points.map((p) => p.order_value),
+      [adjacent, adjacent - 1n, 1],
+    )
+  }
   verify()
   db.createPayloadIndex('quotes', { field_name: 'value', field_schema: 'integer' })
-  verify()
+  verifyIndex()
   db.close()
   db = openDatabase({ path })
-  verify()
+  verifyIndex()
+})
+
+test('integer facets and ordered pages track duplicate values, replacements and deletes', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  db.createCollection('events')
+  db.createPayloadIndex('events', { field_name: 'at', field_schema: 'integer' })
+  db.upsert('events', {
+    points: [
+      { id: 3, vector: {}, payload: { at: [adjacent, adjacent, max] } },
+      { id: 2, vector: {}, payload: { at: adjacent } },
+      { id: 1, vector: {}, payload: { at: adjacent - 1n } },
+    ],
+  })
+  const order_by = { key: 'at', start_from: adjacent }
+  const page = () => db.scroll('events', { order_by }).points.map((p) => [p.id, p.order_value])
+  assert.deepEqual(page(), [
+    [2, adjacent],
+    [3, adjacent],
+    [3, max],
+  ])
+  assert.deepEqual(db.facet('events', { key: 'at' }).hits, [
+    { value: adjacent, count: 2 },
+    { value: adjacent - 1n, count: 1 },
+    { value: max, count: 1 },
+  ])
+  db.setPayload('events', { points: [3], payload: { at: max } })
+  db.delete('events', { points: [2] })
+  assert.deepEqual(page(), [[3, max]])
+  assert.deepEqual(db.facet('events', { key: 'at' }).hits, [
+    { value: adjacent - 1n, count: 1 },
+    { value: max, count: 1 },
+  ])
+  assert.throws(() => db.scroll('events', { order_by: { key: 'at', start_from: max + 1n } }), /start_from/)
+})
+
+test('grouped lookups keep wide integer keys distinct from decimal strings', (t) => {
+  const db = openDatabase()
+  t.after(() => db.close())
+  db.createCollection('docs')
+  db.createCollection('authors')
+  const keys = [max, adjacent, adjacent - 1n, String(adjacent), min, max]
+  db.upsert('authors', { points: [max, adjacent].map((id) => ({ id, vector: {} })) })
+  db.upsert('docs', { points: keys.map((author, id) => ({ id, vector: {}, payload: { author } })) })
+  const { groups } = db.queryGroups('docs', { group_by: 'author', with_lookup: 'authors' })
+  assert.deepEqual(
+    groups.map((g) => g.id),
+    keys.slice(0, -1),
+  )
+  assert.deepEqual(
+    groups.map((g) => g.lookup?.id ?? null),
+    [max, adjacent, null, null, null],
+  )
+  assert.deepEqual(
+    groups[0].hits.map((p) => p.id),
+    [0, 5],
+  )
 })
 
 test('HTTP ranges and matches distinguish adjacent nanoseconds and preserve exact integer tokens', async (t) => {
@@ -78,6 +156,15 @@ test('HTTP ranges and matches distinguish adjacent nanoseconds and preserve exac
     {"id":2,"vector":{},"payload":{"n":"1798550000000000001"}}
   ]}`,
   )
+  db.createPayloadIndex('quotes', { field_name: 'n', field_schema: 'integer' })
+  const page = await send('POST', '/scroll', '{"order_by":{"key":"n","start_from":1798550000000000001}}')
+  assert.deepEqual(
+    JSON.parse(page).result.points.map((p) => p.id),
+    [1],
+  )
+  assert.ok(page.includes('"order_value":1798550000000000001'))
+  const grouped = await send('POST', '/query/groups', '{"group_by":"n"}')
+  assert.ok(grouped.includes('"id":1798550000000000001'))
   const searches = [
     '"match":{"value":1798550000000000001}',
     '"range":{"gt":\n1798550000000000000 \t,"lte":1798550000000000001}',
