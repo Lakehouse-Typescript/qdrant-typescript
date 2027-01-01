@@ -18,7 +18,7 @@ Usage:
   ${cliName} restore FILE [--data DIR] [--collection NAME] [--overwrite]
 
   -h, --help     Show this help
-  -v, --version  Print the package version
+  -v, --version  Print the installed version
 
 Example:
   ${cliName} serve --memory --port 6333

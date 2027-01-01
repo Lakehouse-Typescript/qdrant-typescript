@@ -29,6 +29,8 @@
   "bin": { "qdrant-ts": "dist/cli.js", "qdrant-typescript": "dist/cli.js" },
   "files": ["dist", "examples", "README.md", "FEATURES.md", "docs", "LICENSE", "NOTICE"],
   "scripts": {
+    "demo": "npm run build && node examples/hybrid.mjs",
+    "cli": "node dist/cli.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",

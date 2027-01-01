@@ -1,6 +1,6 @@
 # Qdrant TypeScript — Search and REST examples
 
-[Project and setup](../README.md)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
 
 ## Index and search typed matrices
 

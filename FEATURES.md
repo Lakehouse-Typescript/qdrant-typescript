@@ -1,5 +1,9 @@
 # Feature guide
 
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line) · [Guide](docs/usage.md)
+
+[Collections and writes](#collections-and-writes) · [Read paths](#read-paths) · [Search](#search) · [Payloads](#payloads) · [REST compatibility](#rest-compatibility)
+
 The package targets single-node applications with a working set that fits in memory. The embedded API and HTTP service use the same engine. Persistent mode stores data through Node.js SQLite transactions.
 
 ## Collections and writes

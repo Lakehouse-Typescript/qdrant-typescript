@@ -1,5 +1,9 @@
 # Verification and performance
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
+[Local checks](#local-checks) · [Reference comparisons](#reference-comparisons) · [Upstream REST tests](#upstream-rest-tests) · [Indexing and measurement](#indexing-and-measurement)
+
 ## Local checks
 
 Run these commands from the source directory with Node.js 22.18 or newer.

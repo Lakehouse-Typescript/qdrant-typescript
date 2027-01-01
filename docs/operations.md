@@ -1,5 +1,9 @@
 # Running the database
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
+[Process and storage](#process-and-storage) · [HTTP service](#http-service) · [Backup and restore](#backup-and-restore) · [Limits and deployment scope](#limits-and-deployment-scope)
+
 ## Process and storage
 
 `openDatabase()` creates an in-memory database. `openDatabase({ path: './data' })` opens a directory and stores collection definitions, points, aliases and saved snapshots in `qdrant.sqlite`. The server CLI defaults to `./data`. Programmatic `startServer()` defaults to memory.
