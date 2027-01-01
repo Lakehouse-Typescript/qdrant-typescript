@@ -2,7 +2,7 @@
 
 Search a vector collection inside your Node.js app or make it available to Qdrant clients over HTTP. Combine keyword and vector rankings with metadata filters. This independent implementation supports exact search and HNSW indexing.
 
-Node.js 22.18+ · [Quick start](#quick-start) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/qdrant-typescript/blob/main/FEATURES.md) · [Search and REST examples](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 22.18+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/qdrant-typescript/blob/main/FEATURES.md) · [Search and REST examples](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
@@ -58,3 +58,15 @@ The compatibility target is the [Qdrant 1.21 REST API](https://api.qdrant.tech/v
 After `npm run build`, use `node dist/cli.js --help` for options or `node dist/cli.js --version` to check the version. The installed command is `qdrant-ts`.
 
 Run `node dist/cli.js serve --memory --port 6333` for a temporary local collection. The [traced search example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/traced-search.md) checks the nearest result and follows the time spent on the request.
+
+## Install from source
+
+From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `qdrant-ts` CLI.
+
+```sh
+npm install
+app=$(mktemp -d)
+npm pack --silent --pack-destination "$app"
+npm --prefix "$app" install "$app"/*.tgz
+"$app/node_modules/.bin/qdrant-ts" --version
+```

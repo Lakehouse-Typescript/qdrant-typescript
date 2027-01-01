@@ -56,6 +56,15 @@ export interface CollectionUpdate extends Omit<Partial<CollectionConfig>, 'vecto
     | 'read_fan_out_delay_ms'
   >
 }
+export interface CreatePayloadIndexRequest {
+  field_name: string
+  field_schema: FieldSchema
+}
+
+export interface UpdateAliasesRequest {
+  actions: readonly AliasAction[]
+}
+
 export interface QueryBatch {
   searches: QueryRequest[]
   on_error?: 'fail_batch' | 'fail_query'
@@ -252,7 +261,7 @@ export class QdrantDatabase {
   buildVectorIndex(key: string, using = '') {
     return this.#get(key).buildGraph(using).count
   }
-  createPayloadIndex(key: string, req: { field_name: string; field_schema: FieldSchema }) {
+  createPayloadIndex(key: string, req: CreatePayloadIndexRequest) {
     const c = this.#get(key)
     string(req.field_name, 'Payload index key')
     c.limits.index(c, req.field_name)
@@ -277,7 +286,7 @@ export class QdrantDatabase {
     const c = this.#get(key)
     return { aliases: this.getAliases().aliases.filter((row) => row.collection_name === c.def.name) }
   }
-  updateCollectionAliases({ actions }: { actions: AliasAction[] }) {
+  updateCollectionAliases({ actions }: UpdateAliasesRequest) {
     this.#ready()
     check(Array.isArray(actions), 'Expected alias actions')
     const aliases = new Map(this.#aliases)
