@@ -1,5 +1,5 @@
 import { check, finite, object } from './core.js'
-import { tokens } from './filter.js'
+import { tokens } from './tokenize.js'
 import type { BM25Document, SparseVector } from './types.js'
 
 // Sparse BM25 token IDs use the absolute signed MurmurHash3 x86_32 value, seed zero.

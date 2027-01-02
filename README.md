@@ -1,4 +1,4 @@
-# Qdrant TypeScript
+# Qdrant TypeScript - Vector database with hybrid search and a REST API
 
 Search a vector collection inside your Node.js app or make it available to Qdrant clients over HTTP. Combine keyword and vector rankings with metadata filters. This independent implementation supports exact search and HNSW indexing.
 
